@@ -12,29 +12,29 @@
 <script>
 // 与 AgicDividendCard._svgDigit 完全一致（40x62 域，笔画宽 14）
 const DIGIT = {
-  0: "M12 7L28 7M33 14L33 24M33 38L33 48M12 55L28 55M7 38L7 48M7 14L7 24",
-  1: "M12 14L31 5L31 58",
-  2: "M12 7L28 7M33 14L33 24M12 31L28 31M7 38L7 48M12 55L28 55",
-  3: "M12 7L28 7M33 14L33 24M12 31L28 31M33 38L33 48M12 55L28 55",
-  4: "M7 14L7 24M12 31L28 31M33 14L33 24M33 38L33 48",
-  5: "M12 7L28 7M7 14L7 24M12 31L28 31M33 38L33 48M12 55L28 55",
-  6: "M12 7L28 7M7 14L7 24M12 31L28 31M7 38L7 48M33 38L33 48M12 55L28 55",
-  7: "M12 7L28 7M33 14L33 24M33 38L33 48",
-  8: "M12 7L28 7M33 14L33 24M12 31L28 31M33 38L33 48M12 55L28 55M7 38L7 48M7 14L7 24",
-  9: "M12 7L28 7M33 14L33 24M12 31L28 31M33 38L33 48M12 55L28 55M7 14L7 24",
+  0: "M20 6L9 12L9 50L20 56L31 50L31 12Z",
+  1: "M10 18L26 7L26 55",
+  2: "M9 12L20 6L31 13L31 25L9 48L9 56L31 56",
+  3: "M9 9L29 7L18 31M18 31L30 35L29 50L9 56",
+  4: "M9 6L9 36L31 36M26 6L26 56",
+  5: "M31 7L10 7L10 27L26 27L31 40L28 52L9 56",
+  6: "M31 8L15 10L9 30L9 48L20 56L31 48L31 36L20 30L9 34",
+  7: "M9 7L31 7L17 56",
+  8: "M20 6L10 12L10 26L20 31L30 26L30 12ZM20 31L9 36L9 50L20 56L31 50L31 36Z",
+  9: "M31 22L20 30L9 24L9 12L20 6L31 12L31 40L20 56",
 };
 
 function weightMark(w) {
   const cross = (x, y, s) =>
     `<g transform="translate(${x} ${y})"><path d="M0 0L${s} ${s}"/><path d="M${s} 0L0 ${s}"/></g>`;
   if (w >= 10) {
-    return `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" transform="translate(22,58)">`
+    return `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="translate(32,70)">`
       + `<path d="${DIGIT[Math.floor(w / 10)]}"/><path transform="translate(46,0)" d="${DIGIT[w % 10]}"/></g>`
-      + `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round">${cross(112, 88, 36)}</g>`;
+      + `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round">${cross(118, 96, 26)}</g>`;
   }
-  return `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" transform="translate(30,50) scale(2)">`
+  return `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="translate(48,70) scale(1.6)">`
     + `<path d="${DIGIT[w]}"/></g>`
-    + `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round">${cross(150, 72, 42)}</g>`;
+    + `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round">${cross(116, 104, 30)}</g>`;
 }
 
 // 右侧竖排权重条：5 格，点亮 min(weight,5) 格
@@ -69,7 +69,6 @@ for (const [w, [a, b, share]] of Object.entries(palettes)) {
     <rect width="360" height="222" fill="url(#ga)"/>
     <rect width="360" height="222" fill="url(#gb)"/>
     <g transform="rotate(26 300 0)"><rect x="252" y="-130" width="104" height="400" fill="url(#sheen)" opacity="0.45"/></g>
-    <text x="352" y="240" text-anchor="end" font-family="monospace" font-size="80" font-weight="700" letter-spacing="-5" fill="#ffffff" fill-opacity="0.04">AIC</text>
   </g>
   <rect x="0.5" y="0.5" width="359" height="221" rx="18" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
   <rect width="360" height="1" fill="#ffffff" fill-opacity="0.14"/>
@@ -77,11 +76,11 @@ for (const [w, [a, b, share]] of Object.entries(palettes)) {
     <path d="M120 26 L38 214"/><path d="M120 26 L202 214"/><path d="M58 120 H182"/><path d="M74 214 L170 150"/><path d="M166 214 L70 150"/>
   </g>
   <text x="66" y="32" font-family="monospace" font-size="11" font-weight="700" letter-spacing="2.4" fill="#ffffff">AIC</text>
+  <text x="340" y="31" text-anchor="end" font-family="monospace" font-size="10" letter-spacing="1.4" fill="#ffffff" fill-opacity="0.5">#${w}2 / 120</text>
   ${weightMark(Number(w))}
-  <text x="34" y="202" font-family="monospace" font-size="9" letter-spacing="2.4" fill="#ffffff" fill-opacity="0.5">WEIGHT</text>
-  <text x="340" y="118" text-anchor="end" font-family="monospace" font-size="26" font-weight="700" fill="#ffffff">${share}</text>
-  <text x="340" y="136" text-anchor="end" font-family="monospace" font-size="8" letter-spacing="1.2" fill="#ffffff" fill-opacity="0.45">OF DIVIDENDS</text>
-  <text x="340" y="204" text-anchor="end" font-family="monospace" font-size="10" letter-spacing="1.4" fill="#ffffff" fill-opacity="0.5">#${w}2 / 120</text>
+  <text x="36" y="196" font-family="monospace" font-size="9" letter-spacing="2.4" fill="#ffffff" fill-opacity="0.5">WEIGHT</text>
+  <text x="340" y="116" text-anchor="end" font-family="monospace" font-size="26" font-weight="700" fill="#ffffff">${share}</text>
+  <text x="340" y="134" text-anchor="end" font-family="monospace" font-size="8" letter-spacing="1.2" fill="#ffffff" fill-opacity="0.45">OF DIVIDENDS</text>
 </svg>`;
   document.body.insertAdjacentHTML("beforeend", `<figure>${svg}<figcaption>weight ${w}</figcaption></figure>`);
 }
