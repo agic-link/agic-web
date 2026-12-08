@@ -5,46 +5,36 @@
 <title>卡片权重图形预览</title>
 <style>
   body{background:#070a12;color:#8b93a7;font-family:system-ui;padding:24px;display:flex;gap:20px;flex-wrap:wrap}
-  figure{margin:0} figcaption{text-align:center;font-size:12px;margin-top:8px;letter-spacing:.04em}
+  figure{margin:0} figcaption{text-align:center;font-size:12px;margin-top:8px}
 </style>
 </head>
 <body>
 <script>
-// 与 AgicDividendCard._svgDigit 完全一致（40x62 域，笔画宽 14）
+// 40x62 域，全部用圆弧（A 命令）画曲线，笔画宽 8
 const DIGIT = {
-  0: "M20 6L9 12L9 50L20 56L31 50L31 12Z",
-  1: "M10 18L26 7L26 55",
-  2: "M9 12L20 6L31 13L31 25L9 48L9 56L31 56",
-  3: "M9 9L29 7L18 31M18 31L30 35L29 50L9 56",
-  4: "M9 6L9 36L31 36M26 6L26 56",
-  5: "M31 7L10 7L10 27L26 27L31 40L28 52L9 56",
-  6: "M31 8L15 10L9 30L9 48L20 56L31 48L31 36L20 30L9 34",
-  7: "M9 7L31 7L17 56",
-  8: "M20 6L10 12L10 26L20 31L30 26L30 12ZM20 31L9 36L9 50L20 56L31 50L31 36Z",
-  9: "M31 22L20 30L9 24L9 12L20 6L31 12L31 40L20 56",
+  0: "M20 7A11 24 0 1 1 20 55A11 24 0 1 1 20 7",
+  1: "M12 17L26 7L26 55",
+  2: "M11 14A10 9 0 0 1 31 18L11 52L31 52",
+  3: "M14 11A13 10 0 0 1 14 31M14 31A13 12 0 0 1 14 53",
+  4: "M9 7L9 37L31 37M26 7L26 55",
+  5: "M30 9L12 9L12 28A13 13 0 0 1 12 52",
+  6: "M28 9A18 20 0 0 0 12 31M12 31A12 12 0 0 1 12 55A12 12 0 0 1 12 31",
+  7: "M10 9L30 9L16 53",
+  8: "M20 6A10 9 0 1 1 20 24A10 9 0 1 1 20 6M20 29A12 11 0 1 1 20 51A12 11 0 1 1 20 29",
+  9: "M19 9A12 12 0 0 1 19 33A12 12 0 0 1 19 9M12 53A18 20 0 0 1 28 31",
 };
 
 function weightMark(w) {
   const cross = (x, y, s) =>
     `<g transform="translate(${x} ${y})"><path d="M0 0L${s} ${s}"/><path d="M${s} 0L0 ${s}"/></g>`;
   if (w >= 10) {
-    return `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="translate(32,70)">`
-      + `<path d="${DIGIT[Math.floor(w / 10)]}"/><path transform="translate(46,0)" d="${DIGIT[w % 10]}"/></g>`
-      + `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round">${cross(118, 96, 26)}</g>`;
+    return `<g fill="none" stroke="url(#num)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" transform="translate(28,76) scale(0.78)">`
+      + `<path d="${DIGIT[Math.floor(w / 10)]}"/><path transform="translate(42,0)" d="${DIGIT[w % 10]}"/></g>`
+      + `<g fill="none" stroke="url(#num)" stroke-width="7" stroke-linecap="round">${cross(84, 96, 14)}</g>`;
   }
-  return `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="translate(48,70) scale(1.6)">`
+  return `<g fill="none" stroke="url(#num)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" transform="translate(32,76) scale(0.95)">`
     + `<path d="${DIGIT[w]}"/></g>`
-    + `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round">${cross(116, 104, 30)}</g>`;
-}
-
-// 右侧竖排权重条：5 格，点亮 min(weight,5) 格
-function weightBars(w) {
-  let out = "";
-  for (let i = 0; i < 5; i++) {
-    const on = i < Math.min(w, 5);
-    out += `<rect x="300" y="${56 + i * 25}" width="38" height="18" rx="9" fill="${on ? "url(#num)" : "#ffffff"}"${on ? "" : ' fill-opacity="0.08"'}/>`;
-  }
-  return out;
+    + `<g fill="none" stroke="url(#num)" stroke-width="7" stroke-linecap="round">${cross(74, 96, 15)}</g>`;
 }
 
 const palettes = {
@@ -69,6 +59,7 @@ for (const [w, [a, b, share]] of Object.entries(palettes)) {
     <rect width="360" height="222" fill="url(#ga)"/>
     <rect width="360" height="222" fill="url(#gb)"/>
     <g transform="rotate(26 300 0)"><rect x="252" y="-130" width="104" height="400" fill="url(#sheen)" opacity="0.45"/></g>
+    <text x="352" y="240" text-anchor="end" font-family="monospace" font-size="80" font-weight="700" letter-spacing="-5" fill="#ffffff" fill-opacity="0.055">AIC</text>
   </g>
   <rect x="0.5" y="0.5" width="359" height="221" rx="18" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
   <rect width="360" height="1" fill="#ffffff" fill-opacity="0.14"/>
@@ -76,11 +67,12 @@ for (const [w, [a, b, share]] of Object.entries(palettes)) {
     <path d="M120 26 L38 214"/><path d="M120 26 L202 214"/><path d="M58 120 H182"/><path d="M74 214 L170 150"/><path d="M166 214 L70 150"/>
   </g>
   <text x="66" y="32" font-family="monospace" font-size="11" font-weight="700" letter-spacing="2.4" fill="#ffffff">AIC</text>
-  <text x="340" y="31" text-anchor="end" font-family="monospace" font-size="10" letter-spacing="1.4" fill="#ffffff" fill-opacity="0.5">#${w}2 / 120</text>
+  <text x="340" y="31" text-anchor="end" font-family="monospace" font-size="11" fill="#ffffff" fill-opacity="0.62">#${w}2 / 120</text>
   ${weightMark(Number(w))}
-  <text x="36" y="196" font-family="monospace" font-size="9" letter-spacing="2.4" fill="#ffffff" fill-opacity="0.5">WEIGHT</text>
-  <text x="340" y="116" text-anchor="end" font-family="monospace" font-size="26" font-weight="700" fill="#ffffff">${share}</text>
-  <text x="340" y="134" text-anchor="end" font-family="monospace" font-size="8" letter-spacing="1.2" fill="#ffffff" fill-opacity="0.45">OF DIVIDENDS</text>
+  <text x="36" y="150" font-family="monospace" font-size="9" letter-spacing="1.8" fill="#ffffff" fill-opacity="0.5">WEIGHT</text>
+  <text x="20" y="204" font-family="monospace" font-size="12" fill="#ffffff" fill-opacity="0.66">${w}x CARD</text>
+  <text x="340" y="196" text-anchor="end" font-family="monospace" font-size="15" font-weight="700" fill="#ffffff">${share}</text>
+  <text x="340" y="210" text-anchor="end" font-family="monospace" font-size="9" letter-spacing="0.9" fill="#ffffff" fill-opacity="0.45">OF DIVIDENDS</text>
 </svg>`;
   document.body.insertAdjacentHTML("beforeend", `<figure>${svg}<figcaption>weight ${w}</figcaption></figure>`);
 }
