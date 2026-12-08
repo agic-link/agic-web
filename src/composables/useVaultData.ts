@@ -2,6 +2,7 @@ import { computed, ref, type Ref } from "vue";
 import { parseAbi, type Address } from "viem";
 
 import { erc20Abi, registryAbi, vaultAbi, yieldSourceAbi } from "../abi";
+import { sourceApyBps } from "../config";
 import { readSourceApy, type ApyKind } from "../lib/apy";
 import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
@@ -150,39 +151,45 @@ export function useVaultData(vault: Ref<Address | undefined>, options: VaultData
         }),
       ]);
 
-      const rows = await Promise.all(
-        sourceList.map(async (source) => {
-          const [current, maxWithdraw, cap, exitOnly, apy, depositRoom] = await Promise.all([
-            publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" }),
-            publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "maxWithdraw" }),
-            publicClient.readContract({
-              address: registry,
-              abi: registryAbi,
-              functionName: "capOf",
-              args: [address, source],
-            }),
-            publicClient.readContract({
-              address: registry,
-              abi: registryAbi,
-              functionName: "isExitOnly",
-              args: [address, source],
-            }),
-            readSourceApy(source).catch(() => ({ kind: "unknown" as ApyKind, apy: null, pending: false })),
-            probeDepositRoom(source).catch(() => null),
-          ]);
-          return {
-            address: source,
-            current,
-            maxWithdraw,
-            cap,
-            exitOnly,
-            apyKind: apy.kind,
-            apy: apy.apy,
-            apyPending: apy.pending ?? false,
-            depositRoom,
-          };
-        }),
-      );
+      const rows = (
+        await Promise.all(
+          sourceList.map(async (source) => {
+            const [current, maxWithdraw, cap, exitOnly, apy, depositRoom] = await Promise.all([
+              publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" }),
+              publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "maxWithdraw" }),
+              publicClient.readContract({
+                address: registry,
+                abi: registryAbi,
+                functionName: "capOf",
+                args: [address, source],
+              }),
+              publicClient.readContract({
+                address: registry,
+                abi: registryAbi,
+                functionName: "isExitOnly",
+                args: [address, source],
+              }),
+              readSourceApy(source).catch(() => ({ kind: "unknown" as ApyKind, apy: null, pending: false })),
+              probeDepositRoom(source).catch(() => null),
+            ]);
+            return {
+              address: source,
+              current,
+              maxWithdraw,
+              cap,
+              exitOnly,
+              apyKind: apy.kind,
+              apy: apy.apy,
+              apyPending: apy.pending ?? false,
+              depositRoom,
+            };
+          }),
+        )
+      ).map((row) => {
+        // 本地配置的年化优先（链上量不出来的来源，如 wstETH）
+        const bps = sourceApyBps(row.address);
+        return bps === undefined ? row : { ...row, apy: bps / 10_000, apyPending: false };
+      });
 
       asset.value = assetAddress;
       symbol.value = assetSymbol;

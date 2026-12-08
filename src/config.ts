@@ -19,16 +19,10 @@ function envAddress(value: string | undefined): Address | undefined {
 
 const weth = envAddress(import.meta.env.VITE_VAULT_WETH);
 const usdc = envAddress(import.meta.env.VITE_VAULT_USDC);
-const wsteth = envAddress(import.meta.env.VITE_VAULT_WSTETH);
-/** Lido wstETH 的主网质押年化（bps），桥接版合约读不到汇率，只能配置 */
-const wstethApyBps = Number(import.meta.env.VITE_WSTETH_APY_BPS ?? 300);
 
 export const VAULTS: VaultConfig[] = [
   weth ? { key: "weth", label: "AGIC WETH", address: weth } : undefined,
   usdc ? { key: "usdc", label: "AGIC USDC", address: usdc } : undefined,
-  wsteth
-    ? { key: "wsteth", label: "AGIC wstETH", address: wsteth, apyOverrideBps: wstethApyBps }
-    : undefined,
 ].filter((vault): vault is VaultConfig => vault !== undefined);
 
 export function vaultOptions(address?: string): { apyOverrideBps?: number } {
@@ -57,6 +51,27 @@ const SOURCE_LABELS: Record<string, string> = (() => {
     return {};
   }
 })();
+
+/**
+ * 某些收益源在链上量不出年化（例如 wstETH 靠 DEX 价差，12 小时里不足一跳），
+ * 用 `VITE_SOURCE_APY_BPS={"0x...":300}` 按地址补一个展示值。
+ */
+const SOURCE_APY_BPS: Record<string, number> = (() => {
+  try {
+    const raw = import.meta.env.VITE_SOURCE_APY_BPS;
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    return Object.fromEntries(Object.entries(parsed).map(([key, value]) => [key.toLowerCase(), Number(value)]));
+  } catch {
+    return {};
+  }
+})();
+
+export function sourceApyBps(address?: string): number | undefined {
+  if (!address) return undefined;
+  const hit = SOURCE_APY_BPS[address.toLowerCase()];
+  return Number.isFinite(hit) ? hit : undefined;
+}
 
 export function sourceLabel(address?: string): string {
   if (!address) return "";
