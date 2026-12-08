@@ -1,37 +1,57 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><title>卡片权重图形预览</title>
-<style>body{background:#070a12;color:#8b93a7;font-family:system-ui;padding:24px;display:flex;gap:20px;flex-wrap:wrap}figure{margin:0}figcaption{text-align:center;font-size:12px;margin-top:6px}</style>
+<head>
+<meta charset="utf-8">
+<title>卡片权重图形预览</title>
+<style>
+  body{background:#070a12;color:#8b93a7;font-family:system-ui;padding:24px;display:flex;gap:20px;flex-wrap:wrap}
+  figure{margin:0} figcaption{text-align:center;font-size:12px;margin-top:8px;letter-spacing:.04em}
+</style>
 </head>
 <body>
 <script>
+// 与 AgicDividendCard._svgDigit 完全一致（40x62 域，笔画宽 14）
 const DIGIT = {
-  0: "M8 3L32 3M37 8L37 28M37 34L37 54M8 59L32 59M3 34L3 54M3 8L3 28",
-  1: "M14 15L33 4L33 58",
-  2: "M8 3L32 3M37 8L37 28M8 31L32 31M3 34L3 54M8 59L32 59",
-  3: "M8 3L32 3M37 8L37 28M8 31L32 31M37 34L37 54M8 59L32 59",
-  4: "M3 8L3 28M8 31L32 31M37 8L37 28M37 34L37 54",
-  5: "M8 3L32 3M3 8L3 28M8 31L32 31M37 34L37 54M8 59L32 59",
-  6: "M8 3L32 3M3 8L3 28M8 31L32 31M3 34L3 54M37 34L37 54M8 59L32 59",
-  7: "M8 3L32 3M37 8L37 28M37 34L37 54",
-  8: "M8 3L32 3M37 8L37 28M8 31L32 31M37 34L37 54M8 59L32 59M3 34L3 54M3 8L3 28",
-  9: "M8 3L32 3M37 8L37 28M8 31L32 31M37 34L37 54M8 59L32 59M3 8L3 28",
+  0: "M12 7L28 7M33 14L33 24M33 38L33 48M12 55L28 55M7 38L7 48M7 14L7 24",
+  1: "M12 14L31 5L31 58",
+  2: "M12 7L28 7M33 14L33 24M12 31L28 31M7 38L7 48M12 55L28 55",
+  3: "M12 7L28 7M33 14L33 24M12 31L28 31M33 38L33 48M12 55L28 55",
+  4: "M7 14L7 24M12 31L28 31M33 14L33 24M33 38L33 48",
+  5: "M12 7L28 7M7 14L7 24M12 31L28 31M33 38L33 48M12 55L28 55",
+  6: "M12 7L28 7M7 14L7 24M12 31L28 31M7 38L7 48M33 38L33 48M12 55L28 55",
+  7: "M12 7L28 7M33 14L33 24M33 38L33 48",
+  8: "M12 7L28 7M33 14L33 24M12 31L28 31M33 38L33 48M12 55L28 55M7 38L7 48M7 14L7 24",
+  9: "M12 7L28 7M33 14L33 24M12 31L28 31M33 38L33 48M12 55L28 55M7 14L7 24",
 };
 
 function weightMark(w) {
-  const digit = (d, x) => `<path transform="translate(${x},72)" d="${DIGIT[d]}"/>`;
-  const cross = (x, y) => `<g transform="translate(${x} ${y})"><path d="M0 0L22 22"/><path d="M22 0L0 22"/></g>`;
+  const cross = (x, y, s) =>
+    `<g transform="translate(${x} ${y})"><path d="M0 0L${s} ${s}"/><path d="M${s} 0L0 ${s}"/></g>`;
   if (w >= 10) {
-    return `<g fill="none" stroke="url(#num)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">`
-      + digit(Math.floor(w / 10), 34) + digit(w % 10, 82) + `</g>`
-      + `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round">${cross(130, 92)}</g>`;
+    return `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" transform="translate(22,58)">`
+      + `<path d="${DIGIT[Math.floor(w / 10)]}"/><path transform="translate(46,0)" d="${DIGIT[w % 10]}"/></g>`
+      + `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round">${cross(112, 88, 36)}</g>`;
   }
-  return `<g fill="none" stroke="url(#num)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">`
-    + digit(w, 34) + `</g>`
-    + `<g fill="none" stroke="url(#num)" stroke-width="9" stroke-linecap="round">${cross(82, 92)}</g>`;
+  return `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" transform="translate(30,50) scale(2)">`
+    + `<path d="${DIGIT[w]}"/></g>`
+    + `<g fill="none" stroke="url(#num)" stroke-width="16" stroke-linecap="round">${cross(150, 72, 42)}</g>`;
 }
 
-const palettes = { 1: ["#00f0a8", "#1f7bff", "2.5%"], 3: ["#b14bff", "#ff1f7a", "7.5%"], 5: ["#ffd21f", "#ff4d1a", "12.5%"] };
+// 右侧竖排权重条：5 格，点亮 min(weight,5) 格
+function weightBars(w) {
+  let out = "";
+  for (let i = 0; i < 5; i++) {
+    const on = i < Math.min(w, 5);
+    out += `<rect x="300" y="${56 + i * 25}" width="38" height="18" rx="9" fill="${on ? "url(#num)" : "#ffffff"}"${on ? "" : ' fill-opacity="0.08"'}/>`;
+  }
+  return out;
+}
+
+const palettes = {
+  1: ["#00f0a8", "#1f7bff", "2.5%"],
+  3: ["#b14bff", "#ff1f7a", "7.5%"],
+  5: ["#ffd21f", "#ff4d1a", "12.5%"],
+};
 
 for (const [w, [a, b, share]] of Object.entries(palettes)) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="222" viewBox="0 0 360 222">
@@ -40,39 +60,30 @@ for (const [w, [a, b, share]] of Object.entries(palettes)) {
     <radialGradient id="ga" cx="0.06" cy="0" r="1"><stop offset="0" stop-color="${a}" stop-opacity="0.42"/><stop offset="0.58" stop-color="${a}" stop-opacity="0"/></radialGradient>
     <radialGradient id="gb" cx="1" cy="1" r="1.1"><stop offset="0" stop-color="${b}" stop-opacity="0.36"/><stop offset="0.62" stop-color="${b}" stop-opacity="0"/></radialGradient>
     <linearGradient id="num" x1="0" y1="0" x2="1" y2="0.4"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.3" stop-color="#fff" stop-opacity="0.13"/><stop offset="0.56" stop-color="${a}" stop-opacity="0.30"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="220" y2="220"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
-    <clipPath id="card"><rect width="360" height="222" rx="18"/></clipPath>
+    <clipPath id="card${w}"><rect width="360" height="222" rx="18"/></clipPath>
   </defs>
-  <g clip-path="url(#card)">
+  <g clip-path="url(#card${w})">
     <rect width="360" height="222" fill="url(#bg)"/>
     <rect width="360" height="222" fill="url(#ga)"/>
     <rect width="360" height="222" fill="url(#gb)"/>
+    <g transform="rotate(26 300 0)"><rect x="252" y="-130" width="104" height="400" fill="url(#sheen)" opacity="0.45"/></g>
+    <text x="352" y="240" text-anchor="end" font-family="monospace" font-size="80" font-weight="700" letter-spacing="-5" fill="#ffffff" fill-opacity="0.04">AIC</text>
   </g>
   <rect x="0.5" y="0.5" width="359" height="221" rx="18" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+  <rect width="360" height="1" fill="#ffffff" fill-opacity="0.14"/>
   <g transform="translate(18,9) scale(0.17)" fill="none" stroke="url(#mark)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
     <path d="M120 26 L38 214"/><path d="M120 26 L202 214"/><path d="M58 120 H182"/><path d="M74 214 L170 150"/><path d="M166 214 L70 150"/>
   </g>
   <text x="66" y="32" font-family="monospace" font-size="11" font-weight="700" letter-spacing="2.4" fill="#ffffff">AIC</text>
   ${weightMark(Number(w))}
-  <text x="36" y="152" font-family="monospace" font-size="9" letter-spacing="1.8" fill="#ffffff" fill-opacity="0.5">WEIGHT</text>
-  <text x="20" y="204" font-family="monospace" font-size="12" fill="#ffffff" fill-opacity="0.66">${w}x CARD</text>
-  <text x="340" y="196" text-anchor="end" font-family="monospace" font-size="15" font-weight="700" fill="#ffffff">${share}</text>
-  <text x="340" y="210" text-anchor="end" font-family="monospace" font-size="9" letter-spacing="0.9" fill="#ffffff" fill-opacity="0.45">OF DIVIDENDS</text>
+  <text x="34" y="202" font-family="monospace" font-size="9" letter-spacing="2.4" fill="#ffffff" fill-opacity="0.5">WEIGHT</text>
+  <text x="340" y="118" text-anchor="end" font-family="monospace" font-size="26" font-weight="700" fill="#ffffff">${share}</text>
+  <text x="340" y="136" text-anchor="end" font-family="monospace" font-size="8" letter-spacing="1.2" fill="#ffffff" fill-opacity="0.45">OF DIVIDENDS</text>
+  <text x="340" y="204" text-anchor="end" font-family="monospace" font-size="10" letter-spacing="1.4" fill="#ffffff" fill-opacity="0.5">#${w}2 / 120</text>
 </svg>`;
   document.body.insertAdjacentHTML("beforeend", `<figure>${svg}<figcaption>weight ${w}</figcaption></figure>`);
-}
-// 额外测一下两位数的兜底
-for (const w of [12]) {
-  const a = "#00f0a8", b = "#1f7bff";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="222" viewBox="0 0 360 222">
-  <defs><linearGradient id="num2" x1="0" y1="0" x2="1" y2="0.4"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
-  <rect width="360" height="222" fill="#0b0f1c"/>
-  <g fill="none" stroke="url(#num2)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
-    <path transform="translate(34,72)" d="${DIGIT[1]}"/><path transform="translate(82,72)" d="${DIGIT[2]}"/>
-  </g>
-  <g transform="translate(130 92)" fill="none" stroke="url(#num2)" stroke-width="9" stroke-linecap="round"><path d="M0 0L22 22"/><path d="M22 0L0 22"/></g>
-</svg>`;
-  document.body.insertAdjacentHTML("beforeend", `<figure>${svg}<figcaption>两位数 ${w}</figcaption></figure>`);
 }
 </script>
 </body>
