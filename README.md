@@ -6,7 +6,7 @@ AGIC 收益聚合协议的前端 —— Vue 3 + Vite + TypeScript + viem，直�
 
 | 路由 | 内容 |
 |---|---|
-| `/` | WETH / USDC 金库：TVL、综合 APY、资金分布、存入 / 取出 |
+| `/` | WETH / USDC / wstETH 金库：TVL、综合 APY、资金分布、存入 / 取出 |
 | `/cards` | 利息卡（AIC）：档位、链上 SVG 卡面、铸造、待领、全部领取 |
 | `/history` | 从链上事件还原的存取 / 铸造 / 领取记录 |
 | `/risk` | 各池资金分布、上游是否已满、退出状态 |
@@ -46,3 +46,5 @@ npm run build             # vue-tsc + vite build
 - 卡面只用链上 `tierImage(tierId)` 返回的 SVG，本地不再维护第二套卡面，避免加载时先闪旧图。
 - 历史记录按交易哈希聚合：一次「全部领取」只显示为一条记录。
 - 待领金额由前端按金库当前年化实时推算，时钟基准取链上区块时间，链上结算后自动重新锚定。
+- **wstETH 金库**只持有 wstETH，不往其他市场派发；它本身就在升值，所以 APY 用 `VITE_WSTETH_APY_BPS`
+  （默认 300，即 Lido 主网质押率）展示，而不是按池子实时利率加权。

@@ -120,7 +120,7 @@ import { isAddress, parseUnits, type Address } from "viem";
 import { base } from "viem/chains";
 
 import { erc20Abi, vaultAbi } from "../abi";
-import { vaultLabel, sourceLabel } from "../config";
+import { vaultLabel, sourceLabel, vaultOptions } from "../config";
 import { useVaultData } from "../composables/useVaultData";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
@@ -144,7 +144,7 @@ const {
   loading,
   error: loadError,
   load,
-} = useVaultData(vaultAddress);
+} = useVaultData(vaultAddress, vaultOptions(props.address));
 
 const { account, isConnected, walletClient } = useWallet();
 const { t } = useI18n();

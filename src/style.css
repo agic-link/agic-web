@@ -401,8 +401,10 @@ a {
   list-style: none;
   border-radius: 14px;
   border: 1px solid var(--line-strong);
-  background: var(--surface-block);
+  /* 必须是不透明底色，否则下层表格会透上来 */
+  background: var(--surface-solid);
   box-shadow: var(--shadow);
+  backdrop-filter: none;
 }
 
 .lang__item {

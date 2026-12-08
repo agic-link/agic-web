@@ -80,6 +80,7 @@ export const zhHant: Record<string, string> = {
   "alloc.idle": "閒置",
   "alloc.noSources": "該 vault 還沒有設定收益來源",
   "alloc.noActive": "目前沒有資金在任何池子裡。",
+  "alloc.holdOnly": "這個金庫直接持有 wstETH，不會把錢派發到其他市場；收益來自 wstETH 本身的質押升值。",
   "status.running": "運行中",
   "status.paused": "存款暫停",
   "common.invalidVault": "無效的 vault 地址",

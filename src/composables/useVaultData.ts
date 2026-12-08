@@ -79,7 +79,15 @@ export async function probeDepositRoom(adapter: Address): Promise<bigint | null>
   }
 }
 
-export function useVaultData(vault: Ref<Address | undefined>) {
+export interface VaultDataOptions {
+  /**
+   * 链上看不出收益的金库（如 wstETH 只靠汇率升值）用它展示年化（bps）。
+   * 传入后直接覆盖按池子加权的计算。
+   */
+  apyOverrideBps?: number;
+}
+
+export function useVaultData(vault: Ref<Address | undefined>, options: VaultDataOptions = {}) {
   const asset = ref<Address>();
   const symbol = ref("");
   const decimals = ref(18);
@@ -92,6 +100,8 @@ export function useVaultData(vault: Ref<Address | undefined>) {
   const error = ref("");
 
   const blendedApy = computed<number | null>(() => {
+    if (options.apyOverrideBps !== undefined) return options.apyOverrideBps / 10_000;
+
     const total = totalAssets.value;
     if (total === 0n) return null;
 

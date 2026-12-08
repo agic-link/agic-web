@@ -80,6 +80,7 @@ export const ja: Record<string, string> = {
   "alloc.idle": "待機",
   "alloc.noSources": "この vault には収益源が設定されていません",
   "alloc.noActive": "現在どのプールにも資金がありません。",
+  "alloc.holdOnly": "このヴォールトは wstETH をそのまま保有し、他の市場へ配分しません。収益は wstETH 自体のステーキング価値上昇から生まれます。",
   "status.running": "稼働中",
   "status.paused": "預入停止中",
   "common.invalidVault": "無効な vault アドレス",

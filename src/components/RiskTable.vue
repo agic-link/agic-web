@@ -3,7 +3,9 @@
     <h2>{{ label }} <span class="mono">{{ shortAddress(address) }}</span></h2>
     <p v-if="error" class="err">{{ error }}</p>
     <p v-else-if="loading" class="hint">{{ t("actions.loading") }}</p>
-    <p v-else-if="visibleSources.length === 0" class="hint">{{ t("alloc.noActive") }}</p>
+    <p v-else-if="visibleSources.length === 0" class="hint">
+      {{ holdOnly ? t("alloc.holdOnly") : t("alloc.noActive") }}
+    </p>
     <div v-else class="table-wrap">
       <table class="risk-table">
         <thead>
@@ -45,7 +47,7 @@ import { computed, onMounted } from "vue";
 import type { Address } from "viem";
 
 import { useVaultData, type SourceRow } from "../composables/useVaultData";
-import { sourceLabel } from "../config";
+import { sourceLabel, vaultOptions } from "../config";
 import { useI18n } from "../i18n";
 import { formatAmount, formatApy, percentOf, shortAddress } from "../lib/format";
 
@@ -53,7 +55,9 @@ const props = defineProps<{ label: string; address: Address }>();
 const { t } = useI18n();
 
 const vault = computed<Address | undefined>(() => props.address);
-const { decimals, totalAssets, sources, blendedApy, loading, error, load } = useVaultData(vault);
+const options = vaultOptions(props.address);
+const holdOnly = options.apyOverrideBps !== undefined;
+const { decimals, totalAssets, sources, blendedApy, loading, error, load } = useVaultData(vault, options);
 
 /** 只展示真的有钱在里面的池子，没仓位的没必占一行 */
 const visibleSources = computed(() => sources.value.filter((row) => row.current > 0n));

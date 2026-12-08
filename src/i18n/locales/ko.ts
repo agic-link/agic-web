@@ -80,6 +80,7 @@ export const ko: Record<string, string> = {
   "alloc.idle": "대기",
   "alloc.noSources": "이 vault에 수익원이 설정되지 않았습니다",
   "alloc.noActive": "현재 어떤 풀에도 자금이 없습니다.",
+  "alloc.holdOnly": "이 vault는 wstETH를 그대로 보유하며 다른 시장으로 자금을 배분하지 않습니다. 수익은 wstETH 자체의 스테이킹 가치 상승에서 나옵니다.",
   "status.running": "운영 중",
   "status.paused": "예치 중지",
   "common.invalidVault": "잘못된 vault 주소",
