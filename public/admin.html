@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AGIC 池子观测台</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0d12;
+        --surface: #141821;
+        --surface-2: #1b2130;
+        --line: #262d3d;
+        --text: #e6e9f0;
+        --muted: #8b93a7;
+        --accent: #5b8cff;
+        --ok: #35c08b;
+        --warn: #e0a53a;
+        --bad: #e06060;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+      header {
+        position: sticky; top: 0; z-index: 5; backdrop-filter: blur(8px);
+        background: rgba(11, 13, 18, 0.86); border-bottom: 1px solid var(--line);
+        padding: 14px 20px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+      }
+      h1 { font-size: 15px; margin: 0; letter-spacing: 0.04em; }
+      .pill {
+        font-size: 11px; padding: 3px 9px; border-radius: 999px;
+        border: 1px solid var(--line); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em;
+      }
+      .pill.on { color: var(--ok); border-color: rgba(53, 192, 139, 0.4); }
+      .pill.off { color: var(--bad); border-color: rgba(224, 96, 96, 0.4); }
+      main { padding: 20px; max-width: 1320px; margin: 0 auto; display: grid; gap: 18px; }
+      section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow-x: auto; }
+      h2 { font-size: 13px; margin: 0 0 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+      .row { display: flex; gap: 24px; flex-wrap: wrap; }
+      .stat { min-width: 120px; }
+      .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+      .stat span { color: var(--muted); font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; }
+      table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      th:first-child, td:first-child { text-align: left; }
+      th { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+      tbody tr:last-child td { border-bottom: 0; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+      .muted { color: var(--muted); }
+      .ok { color: var(--ok); }
+      .warn { color: var(--warn); }
+      .bad { color: var(--bad); }
+      .bar { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+      .bar > i { display: block; height: 100%; background: var(--accent); }
+      .empty { color: var(--muted); padding: 16px 0; }
+      .reasons { margin: 10px 0 0; padding-left: 18px; color: var(--muted); line-height: 1.7; }
+      .reasons li::marker { color: var(--accent); }
+      pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 12px; }
+      .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+      .spark { display: block; }
+      .delta-pos { color: var(--ok); }
+      .delta-neg { color: var(--bad); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>AGIC 池子观测台</h1>
+      <span id="mode" class="pill">载入中</span>
+      <span class="pill" id="updated">—</span>
+      <span class="pill muted" id="samples">—</span>
+      <span style="margin-left: auto" class="muted" id="note">只读观测 · 不会自动执行调仓</span>
+    </header>
+    <main>
+      <div id="vaults">
+        <section><p class="empty">等待采集数据…</p></section>
+      </div>
+
+      <section>
+        <h2>待确认建议</h2>
+        <div id="proposal"><p class="empty">当前没有待确认的调仓建议</p></div>
+      </section>
+    </main>
+
+    <script type="module">
+      const API = new URLSearchParams(location.search).get("api") || "http://127.0.0.1:8787";
+
+      const el = (id) => document.getElementById(id);
+      const fmt = (v, d = 4) => {
+        if (v === undefined || v === null) return "—";
+        const n = Number(v) / 10 ** d;
+        const digits = Math.min(d, 4);
+        return n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+      };
+      const bps = (v) => (v === undefined || v === null ? "—" : `${(v / 100).toFixed(2)}%`);
+      const share = (v) => (v === undefined || v === null ? "—" : `${(v / 100).toFixed(1)}%`);
+      const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
+      const ago = (ts) => {
+        const s = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+        if (s < 90) return `${s}s 前`;
+        if (s < 5400) return `${Math.floor(s / 60)}min 前`;
+        if (s < 172800) return `${Math.floor(s / 3600)}h 前`;
+        return `${Math.floor(s / 86400)}d 前`;
+      };
+
+      async function get(path) {
+        const res = await fetch(`${API}${path}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`${path} ${res.status}`);
+        return res.json();
+      }
+
+      function sparkline(values) {
+        if (values.length < 2) return '<span class="muted">样本不足</span>';
+        const w = 96, h = 26, pad = 2;
+        const min = Math.min(...values), max = Math.max(...values);
+        const span = max - min || 1;
+        const pts = values.map((v, i) => {
+          const x = pad + (i * (w - pad * 2)) / (values.length - 1);
+          const y = h - pad - ((v - min) / span) * (h - pad * 2);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+        return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+          <polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="${pts.join(" ")}" />
+        </svg>`;
+      }
+
+      function renderOverview(vault, rows, summary) {
+        const last = rows[rows.length - 1];
+        const d = last?.decimals ?? 18;
+        const maxTarget = last
+          ? Math.max(...last.sources.map((s) => (Number(s.target) / (Number(last.totalAssets) || 1)) * 10000))
+          : 0;
+        const set = (label, value, cls = "") =>
+          `<div class="stat"><span>${label}</span><b class="${cls}">${value}</b></div>`;
+        return last
+          ? [
+              set("最新样本", ago(last.ts)),
+              set("总资产", fmt(last.totalAssets, d)),
+              set("闲置", fmt(last.idle, d)),
+              set("池子数", String(last.sources.length)),
+              set("本轮有建议", last.recommendsRebalance ? "是" : "否", last.recommendsRebalance ? "warn" : "ok"),
+              set("单池上限", share(last.policy.maxSourceShareBps)),
+              set("建议后最高占比", share(maxTarget), maxTarget > last.policy.maxSourceShareBps ? "warn" : "ok"),
+              set("样本条数", String(summary.sources.reduce((m, s) => Math.max(m, s.samples), 0))),
+            ].join("")
+          : '<p class="empty">等待采集数据…</p>';
+      }
+
+      function renderSummary(summary, rows) {
+        if (!summary.sources.length) return '<p class="empty">暂无汇总</p>';
+        const d = rows[0]?.decimals ?? 18;
+        const series = new Map();
+        for (const row of rows) {
+          for (const s of row.sources) {
+            const list = series.get(s.address) ?? [];
+            list.push(s.apyBps);
+            series.set(s.address, list);
+          }
+        }
+        const head = `<tr>
+          <th>池子</th><th>样本</th><th>APY 均值</th><th>最低 / 最高</th><th>最新</th>
+          <th>风险折价后</th><th>规模中位</th><th>建议占比</th><th>APY 走势</th></tr>`;
+        const body = summary.sources
+          .map(
+            (s) => `<tr>
+            <td class="mono">${s.label}<br /><span class="muted">${short(s.address)}</span></td>
+            <td class="muted">${s.samples}</td>
+            <td>${bps(s.apyMeanBps)}</td>
+            <td class="muted">${bps(s.apyMinBps)} / ${bps(s.apyMaxBps)}</td>
+            <td>${bps(s.apyLastBps)}</td>
+            <td class="ok">${bps(s.effectiveApyMeanBps)}</td>
+            <td>${fmt(s.currentMedian, d)}</td>
+            <td>${share(s.targetMeanShareBps)}</td>
+            <td>${sparkline(series.get(s.address) ?? [])}</td>
+          </tr>`,
+          )
+          .join("");
+        return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+      }
+
+      function renderLatest(row) {
+        if (!row) return '<p class="empty">暂无数据</p>';
+        const d = row.decimals ?? 18;
+        const total = Number(row.totalAssets) || 1;
+        const head = `<tr><th>池子</th><th>当前</th><th>建议</th><th>当前占比</th><th>建议占比</th><th>APY</th><th>有效</th><th>状态</th></tr>`;
+        const body = row.sources
+          .map((s) => {
+            const cur = (Number(s.current) / total) * 10000;
+            const tgt = (Number(s.target) / total) * 10000;
+            const diff = tgt - cur;
+            const arrow = Math.abs(diff) < 5 ? "" : diff > 0 ? " ▲" : " ▼";
+            const cls = Math.abs(diff) < 5 ? "" : diff > 0 ? "delta-pos" : "delta-neg";
+            return `<tr>
+              <td class="mono">${s.label}</td>
+              <td>${fmt(s.current, d)}</td>
+              <td class="${cls}">${fmt(s.target, d)}${arrow}</td>
+              <td class="muted">${share(cur)}</td>
+              <td>${share(tgt)}</td>
+              <td>${bps(s.apyBps)}</td>
+              <td class="ok">${bps(s.effectiveApyBps)}</td>
+              <td class="${s.exitOnly ? "bad" : "muted"}">${s.exitOnly ? "仅退出" : "正常"}</td>
+            </tr>`;
+          })
+          .join("");
+        return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+      }
+
+      function renderProposal(p) {
+        if (!p || p.empty) {
+          el("proposal").innerHTML = '<p class="empty">当前没有待确认的调仓建议</p>';
+          return;
+        }
+        const gain = p.proposedBlendedApyBps - p.currentBlendedApyBps;
+        const d = p.decimals ?? 18;
+        const calls = p.calls
+          .map((c) => {
+            const sign = Number(c.delta) > 0 ? "+" : "";
+            const cls = Number(c.delta) > 0 ? "delta-pos" : "delta-neg";
+            return `<tr><td class="mono">${c.label}</td>
+              <td class="${cls}">${sign}${fmt(c.delta, d)}</td>
+              <td class="muted">${share(c.shareDeltaBps)}</td></tr>`;
+          })
+          .join("");
+        el("proposal").innerHTML = `
+          <p class="muted mono" style="margin:0 0 10px">${p.vault}</p>
+          <div class="row" style="margin-bottom:12px">
+            <div class="stat"><span>加权 APY</span><b>${bps(p.currentBlendedApyBps)} → ${bps(p.proposedBlendedApyBps)}</b></div>
+            <div class="stat"><span>变化</span><b class="${gain >= 0 ? "ok" : "bad"}">${gain >= 0 ? "+" : ""}${(gain / 100).toFixed(2)}%</b></div>
+            <div class="stat"><span>建议后最高占比</span><b class="${p.maxShareAfterBps > 3400 ? "warn" : "ok"}">${share(p.maxShareAfterBps)}</b></div>
+            <div class="stat"><span>生成时间</span><b>${ago(p.ts)}</b></div>
+          </div>
+          <table><thead><tr><th>池子</th><th>变动</th><th>占总资产</th></tr></thead><tbody>${calls}</tbody></table>
+          <ul class="reasons">${p.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>
+          <pre>rebalanceTo(
+  [${p.targets.map((t) => `"${t.address}"`).join(", ")}],
+  [${p.targets.map((t) => t.targetBps).join(", ")}]
+)</pre>
+          <p class="muted" style="font-size:12px">建议由后台计算，不会自动执行。确认后才需要通过 auto 模式或手动发起交易。</p>`;
+      }
+
+      async function refresh() {
+        try {
+          const observe = await get("/api/observe?limit=1000");
+          const rows = observe.rows ?? [];
+          const vaults = [...new Set(rows.map((r) => r.vault))];
+
+          if (vaults.length === 0) {
+            el("mode").textContent = "无数据";
+            el("mode").className = "pill";
+            el("vaults").innerHTML = '<p class="empty">还没有采集到任何样本，等 keeper 跑一轮。</p>';
+            return;
+          }
+
+          const summaries = await Promise.all(vaults.map((v) => get(`/api/summary?vault=${v}`)));
+          el("mode").textContent = "运行中";
+          el("mode").className = "pill on";
+          el("updated").textContent = `最新样本 ${ago(rows[rows.length - 1].ts)}`;
+          el("samples").textContent = `共 ${rows.length} 条样本 / ${vaults.length} 个金库`;
+
+          el("vaults").innerHTML = vaults
+            .map((vault, i) => {
+              const vaultRows = rows.filter((r) => r.vault === vault);
+              const summary = summaries[i];
+              const window = `${ago(summary.from)} → ${ago(summary.to)}`;
+              return `<section>
+                <h2>${vaultRows[0]?.sources.length ? "金库" : "金库"} <span class="mono muted">${vault}</span></h2>
+                <div class="row" style="margin-bottom:16px">${renderOverview(vault, vaultRows, summary)}</div>
+                <h2 style="margin-top:18px">各池表现（${window}）</h2>
+                ${renderSummary(summary, vaultRows)}
+                <h2 style="margin-top:18px">最新一轮：实际 vs 建议</h2>
+                ${renderLatest(vaultRows[vaultRows.length - 1])}
+              </section>`;
+            })
+            .join("");
+
+          renderProposal(await get("/api/proposal"));
+        } catch (error) {
+          el("mode").textContent = "接口不可达";
+          el("mode").className = "pill off";
+          el("vaults").innerHTML = `<section><p class="empty">无法连接 ${API}（${String(error).slice(0, 80)}）<br />请先启动 keeper，或用 ?api= 指定地址。</p></section>`;
+        }
+      }
+
+      refresh();
+      setInterval(refresh, 15000);
+    </script>
+  </body>
+</html>
