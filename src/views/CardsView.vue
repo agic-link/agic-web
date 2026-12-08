@@ -1,0 +1,877 @@
+<template>
+  <div v-if="!CARD_ADDRESS" class="empty">{{ t("cards.notConfigured") }}</div>
+
+  <div v-else>
+    <header class="page-head">
+      <div>
+        <h1>{{ t("cards.title") }}</h1>
+        <p class="hint">{{ t("cards.subtitle") }}</p>
+      </div>
+    </header>
+
+    <!-- 铸造/领取的反馈放在页面顶部，错误不会被挤到下面看不见 -->
+    <p v-if="error" class="err">{{ error }}</p>
+    <p v-if="notice" class="notice">{{ notice }}</p>
+    <p v-if="txHash" class="ok">
+      {{ t("actions.submitted") }}
+      <a :href="`https://basescan.org/tx/${txHash}`" target="_blank" rel="noreferrer">{{ shortAddress(txHash) }}</a>
+    </p>
+
+    <div class="tiers">
+      <article
+        v-for="tier in tiers"
+        :key="tier.id"
+        class="tier-card"
+        :class="`tier-card--w${tier.weight}`"
+      >
+        <div class="tier-card__face">
+          <!-- 卡面只有一套：链上 SVG（tierImage），不用先铸造也能拿 -->
+          <img
+            v-if="tierArt[tier.id]"
+            class="tier-card__art"
+            :src="tierArt[tier.id]"
+            :alt="`Card ${tier.weight}x`"
+          />
+        </div>
+
+        <div class="tier-card__meta">
+          <div>
+            <span>{{ t("cards.price") }}</span>
+            <b>{{ fmt(tier.price) }} WETH</b>
+          </div>
+          <div>
+            <span>{{ t("cards.supply") }}</span>
+            <b>{{ tier.minted }}/{{ tier.maxSupply }}</b>
+          </div>
+        </div>
+
+        <div class="tier-progress">
+          <span :style="{ width: progress(tier) }" />
+        </div>
+
+        <button
+          class="btn full"
+          :disabled="busy || !isConnected || tier.minted >= tier.maxSupply"
+          @click="mint(tier.id)"
+        >
+          {{
+            busy && busyTierId === tier.id && busyLabel
+              ? busyLabel
+              : tier.minted >= tier.maxSupply
+                ? t("cards.soldOut")
+                : allowance !== null && allowance < tier.price
+                  ? t("cards.approveAndMint")
+                  : t("cards.mint")
+          }}
+        </button>
+      </article>
+    </div>
+
+    <p class="hint tiers-note">{{ t("cards.shareNote", { total: totalWeight }) }}</p>
+
+    <section class="panel">
+      <h2>{{ t("cards.splitTitle") }}</h2>
+      <p class="hint split-lead">{{ t("cards.splitSubtitle") }}</p>
+      <ol class="split-steps">
+        <li class="split-step">
+          <i aria-hidden="true">1</i>
+          <b>{{ t("cards.step1Title") }}</b>
+          <p>{{ t("cards.step1Body", { fee: feeLabel }) }}</p>
+        </li>
+        <li class="split-step">
+          <i aria-hidden="true">2</i>
+          <b>{{ t("cards.step2Title") }}</b>
+          <p>{{ t("cards.step2Body") }}</p>
+        </li>
+        <li class="split-step">
+          <i aria-hidden="true">3</i>
+          <b>{{ t("cards.step3Title") }}</b>
+          <p>{{ t("cards.step3Body") }}</p>
+        </li>
+        <li class="split-step">
+          <i aria-hidden="true">4</i>
+          <b>{{ t("cards.step4Title") }}</b>
+          <p>{{ t("cards.step4Body") }}</p>
+        </li>
+      </ol>
+
+      <div class="waterfall">
+        <div class="waterfall__row">
+          <span>{{ t("cards.toDepositors") }}</span>
+          <b>{{ pctOf(1 - feeShare) }}</b>
+        </div>
+        <div class="waterfall__row is-cards">
+          <span>{{ t("cards.toCards") }}</span>
+          <b>{{ pctOf(feeShare * cardShare) }}</b>
+        </div>
+        <div class="waterfall__row is-protocol">
+          <span>{{ t("cards.toProtocol") }}</span>
+          <b>{{ pctOf(feeShare * (1 - cardShare)) }}</b>
+        </div>
+      </div>
+      <p class="hint">
+        {{ t("cards.waterfallNote", { fee: feeLabel, cardShare: pctOf(cardShare) }) }}
+      </p>
+    </section>
+
+    <section class="panel panel--solid">
+      <h2>{{ t("cards.poolTitle") }}</h2>
+      <div class="pool-grid">
+        <div v-for="item in rewards" :key="item.address" class="pool-cell">
+          <div class="pool-cell__top">
+            <b>{{ item.symbol }}</b>
+            <span class="pool-cell__state" :class="{ 'is-empty': (item.pooled ?? 0n) === 0n }">
+              {{ (item.pooled ?? 0n) === 0n ? t("cards.poolDrained") : t("cards.poolWaiting") }}
+            </span>
+          </div>
+          <div class="pool-cell__row">
+            <span>{{ t("cards.poolFunded") }}</span>
+            <b class="mono">{{ formatAmount(item.funded ?? 0n, item.decimals, 4) }}</b>
+          </div>
+          <div class="pool-cell__row">
+            <span>{{ t("cards.poolRemaining") }}</span>
+            <b class="mono">{{ formatAmount(item.pooled ?? 0n, item.decimals, 4) }}</b>
+          </div>
+        </div>
+      </div>
+      <p class="hint">{{ t("cards.poolNote") }}</p>
+    </section>
+
+    <section class="panel panel--solid">
+      <div class="panel-head">
+        <h2>{{ t("cards.myCards") }}</h2>
+        <button class="btn tiny" :disabled="busy || myCards.length === 0" @click="claimEverything()">
+          {{ t("cards.claimEverything") }}
+        </button>
+      </div>
+      <p v-if="!isConnected" class="hint">{{ t("cards.connectFirst") }}</p>
+      <p v-else-if="loading" class="hint">{{ t("actions.loading") }}</p>
+      <p v-else-if="myCards.length === 0" class="hint">{{ t("cards.noCards") }}</p>
+      <p v-else class="hint hint--tight">{{ t("cards.pendingLive") }}</p>
+      <div v-if="isConnected && !loading && myCards.length > 0" class="table-wrap">
+        <table class="cards-table">
+          <thead>
+            <tr>
+              <th>{{ t("cards.token") }}</th>
+              <th>{{ t("cards.tier") }}</th>
+              <th v-for="reward in rewards" :key="`p-${reward.address}`">
+                {{ t("cards.pending") }} {{ reward.symbol }}
+              </th>
+              <th v-for="reward in rewards" :key="`c-${reward.address}`" class="dim">
+                {{ t("cards.claimed") }} {{ reward.symbol }}
+              </th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in liveRows" :key="row.tokenId.toString()">
+              <td :data-label="t('cards.token')" class="cell-id">#{{ row.tokenId.toString() }}</td>
+              <td :data-label="t('cards.tier')">{{ t("cards.tierName", { weight: row.weight }) }}</td>
+              <td
+                v-for="(cell, index) in row.cells"
+                :key="index"
+                :data-label="`${t('cards.pending')} ${rewards[index]?.symbol ?? ''}`"
+                class="strong live"
+              >
+                <span class="num">{{ cell.text }}</span>
+              </td>
+              <td
+                v-for="(_, index) in rewards"
+                :key="`cv-${index}`"
+                :data-label="`${t('cards.claimed')} ${rewards[index]?.symbol ?? ''}`"
+                class="dim mono"
+              >
+                <span class="num">{{ formatAmount(row.claimed?.[index] ?? 0n, rewards[index]?.decimals ?? 18, 4) }}</span>
+              </td>
+              <td class="right cell-action">
+                <button class="btn tiny" :disabled="busy" @click="claimAll(row.tokenId)">
+                  {{ t("cards.claimAll") }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="isConnected && !loading && myCards.length > 0 && allSettled && totalRate === 0" class="hint">
+        {{ t("cards.nothingPending") }}
+      </p>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { type Address } from "viem";
+import { base } from "viem/chains";
+
+import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi } from "../abi";
+import { CARD_ADDRESS, FEE_ROUTER, VAULTS } from "../config";
+import { useVaultData } from "../composables/useVaultData";
+import { useWallet } from "../composables/useWallet";
+import { useI18n } from "../i18n";
+import { publicClient, withTimeout } from "../lib/clients";
+import { errorMessage } from "../lib/errors";
+import { formatAmount, shortAddress } from "../lib/format";
+
+interface TierRow {
+  id: number;
+  price: bigint;
+  weight: number;
+  maxSupply: number;
+  minted: number;
+}
+
+interface RewardToken {
+  address: Address;
+  symbol: string;
+  decimals: number;
+  /** 历史累计注入 */
+  funded: bigint;
+  /** 当前还留在合约里的量（待分配 + 待领取） */
+  pooled: bigint;
+}
+
+interface MyCard {
+  tokenId: bigint;
+  weight: number;
+  pending: bigint[];
+  claimed: bigint[];
+}
+
+const { account, isConnected, walletClient } = useWallet();
+const { t } = useI18n();
+
+const tiers = ref<TierRow[]>([]);
+const rewards = ref<RewardToken[]>([]);
+const myCards = ref<MyCard[]>([]);
+const decimals = ref(18);
+/** 买卡用的代币（WETH）；铸造前需要先 approve 给卡合约 */
+const paymentToken = ref<Address>();
+/** 当前已授权给卡合约的额度，null = 还没读到 */
+const allowance = ref<bigint | null>(null);
+/** tierId → 链上 tokenURI 里的 SVG（data:image/svg+xml;base64,...） */
+const tierArt = ref<Record<number, string>>({});
+const cardShareBps = ref<number | null>(null);
+/** 链上实际已售出的权重总和（与分红的分配分母一致） */
+const mintedWeight = ref(0n);
+const busy = ref(false);
+const busyLabel = ref("");
+/** 正在处理哪一档的铸造，用来把「授权中…」只显在那一张卡上 */
+const busyTierId = ref<number | null>(null);
+const loading = ref(false);
+const error = ref("");
+const notice = ref("");
+const txHash = ref("");
+
+const fmt = (value: bigint) => formatAmount(value, decimals.value, 4);
+
+/** 三档全部售罄时的总份数（weight x maxSupply 之和） */
+const totalWeight = computed(() => tiers.value.reduce((sum, tier) => sum + tier.weight * tier.maxSupply, 0));
+
+const pctOf = (value: number) => `${(value * 100).toFixed(value * 100 >= 10 ? 0 : 1)}%`;
+
+function hasPending(card: MyCard): boolean {
+  return card.pending.some((amount) => amount > 0n);
+}
+
+/** 名下所有卡的待领都是 0 */
+const allSettled = computed(() => myCards.value.every((card) => !hasPending(card)));
+
+/** 全部卡片每秒能分到的量（用于判断是否真的有收益在跑） */
+const totalRate = computed(() =>
+  rewards.value.reduce((sum, reward) => sum + ratePerWeight(reward) * Number(mintedWeight.value), 0),
+);
+
+const feeBps = ref<number | null>(null);
+const feeLabel = computed(() => (feeBps.value === null ? "10%" : `${(feeBps.value / 100).toFixed(2)}%`));
+const feeShare = computed(() => (feeBps.value === null ? 0.1 : feeBps.value / 10_000));
+const cardShare = computed(() => (cardShareBps.value === null ? 0.6 : cardShareBps.value / 10_000));
+
+/** 铸造进度（百分比字符串） */
+function progress(tier: TierRow): string {
+  if (tier.maxSupply === 0) return "0%";
+  return `${Math.min(100, (tier.minted / tier.maxSupply) * 100).toFixed(1)}%`;
+}
+
+/* ------------------------------------------------------------------
+ * 待领的本地实时推算
+ * 拿到「金库规模 + 金库年化 + 绩效费 + 卡池份额 + 卡权重」就能算出
+ * 每秒新增多少，前端自己走，不用靠轮询。链上结算时再把基准对齐。
+ * ------------------------------------------------------------------ */
+const SECONDS_PER_YEAR = 31_557_600;
+
+const wethVaultAddress = computed(() => VAULTS.find((vault) => vault.key === "weth")?.address);
+const usdcVaultAddress = computed(() => VAULTS.find((vault) => vault.key === "usdc")?.address);
+const wethVault = useVaultData(wethVaultAddress);
+const usdcVault = useVaultData(usdcVaultAddress);
+
+function vaultFor(reward: RewardToken) {
+  if (reward.symbol.toUpperCase().includes("WETH")) return wethVault;
+  if (reward.symbol.toUpperCase().includes("USDC")) return usdcVault;
+  return undefined;
+}
+
+/** 每 1 份权重每秒能分到的该资产数量 */
+function ratePerWeight(reward: RewardToken): number {
+  const vault = vaultFor(reward);
+  const apy = vault?.blendedApy.value ?? 0;
+  const total = Number(vault?.totalAssets.value ?? 0n) / 10 ** (vault?.decimals.value ?? 18);
+  const weight = Number(mintedWeight.value);
+  if (apy <= 0 || total <= 0 || weight <= 0) return 0;
+  return (total * apy * feeShare.value * cardShare.value) / weight / SECONDS_PER_YEAR;
+}
+
+interface PendingAnchor {
+  /** 基准时间（毫秒，链上时钟） */
+  at: number;
+  /** 基准金额（已换算成代币单位） */
+  base: number;
+}
+
+const anchors = new Map<string, PendingAnchor>();
+
+/**
+ * 时钟基准一律取链上：本地只负责在两次采样之间插值。
+ * chainSkewMs = 最新区块时间戳 - 本地时刻，用它把 Date.now() 校正成「链上现在」。
+ * 这样用户机器时间不准（时区/手动改表/漂移）也不会让待领算错或倒退。
+ */
+const chainSkewMs = ref(0);
+
+function chainNow(): number {
+  return Date.now() + chainSkewMs.value;
+}
+
+const nowMs = ref(chainNow());
+
+/** 从最新区块取时间戳，刷新本地与链上的时钟偏差 */
+async function syncChainClock(): Promise<void> {
+  try {
+    const block = await publicClient.getBlock({ blockTag: "latest" });
+    const skew = Number(block.timestamp) * 1000 - Date.now();
+    const drift = Math.abs(skew - chainSkewMs.value);
+    chainSkewMs.value = skew;
+    if (drift > 1_000 && anchors.size > 0) {
+      // 本地时钟和链上差得多：旧锛点的时间基准已不可信，
+      // 丢掩后由随后的 refreshPending 用链上数据重建
+      anchors.clear();
+      nowMs.value = chainNow();
+    }
+  } catch {
+    // 取不到就沿用上一次的偏差，不要退回本地裸时钟
+  }
+}
+
+/** 已确认金额 + 速率 × 已过时间；链上数字变大（新注入）时重新锚定，绝不倒回 */
+function displayPending(card: MyCard, index: number): bigint {
+  const reward = rewards.value[index];
+  if (!reward) return 0n;
+
+  const scale = 10 ** reward.decimals;
+  const chain = Number(card.pending?.[index] ?? 0n) / scale;
+  const key = `${card.tokenId}-${reward.address}`;
+  const at = nowMs.value;
+
+  let anchor = anchors.get(key);
+  if (!anchor || chain > anchor.base + 1e-18) {
+    anchor = { at, base: chain };
+    anchors.set(key, anchor);
+  }
+
+  const rate = ratePerWeight(reward) * card.weight;
+  // 时钟校正可能让 nowMs 回跳，夹住避免显示倒退
+  const elapsed = Math.max(0, at - anchor.at);
+  const grown = anchor.base + (rate * elapsed) / 1000;
+  return BigInt(Math.floor(grown * scale));
+}
+
+/** 表格行：待领按本地推算展开，其余字段沿用链上值 */
+const liveRows = computed(() =>
+  myCards.value.map((card) => ({
+    tokenId: card.tokenId,
+    weight: card.weight,
+    claimed: card.claimed,
+    claimable: hasPending(card),
+    cells: rewards.value.map((reward, index) => {
+      const value = displayPending(card, index);
+      return { value, text: formatAmount(value, reward.decimals, liveDigits(value, reward.decimals)) };
+    }),
+  })),
+);
+
+/** 金额很小时给更多小数位，否则看不到每秒的变化 */
+function liveDigits(value: bigint, tokenDecimals: number): number {
+  if (tokenDecimals <= 6) return tokenDecimals;
+  const unit = 10n ** BigInt(tokenDecimals);
+  if (value < unit / 1_000_000n) return Math.min(tokenDecimals, 14);
+  if (value < unit / 1_000n) return Math.min(tokenDecimals, 12);
+  if (value < unit / 100n) return Math.min(tokenDecimals, 9);
+  if (value < unit) return Math.min(tokenDecimals, 6);
+  return Math.min(tokenDecimals, 4);
+}
+
+/** 每档直接读链上生成的卡面（不需要先铸造，也没有第二套备用卡面） */
+async function loadTierArt(card: Address): Promise<void> {
+  const art: Record<number, string> = {};
+  await Promise.all(
+    tiers.value.map(async (tier) => {
+      try {
+        const image = await publicClient.readContract({
+          address: card,
+          abi: cardAbi,
+          functionName: "tierImage",
+          args: [tier.id],
+        });
+        if (image) art[tier.id] = image;
+      } catch {
+        // 单档读取失败就留空，不影响其它档位
+      }
+    }),
+  );
+  tierArt.value = art;
+}
+
+async function loadRewards(card: Address): Promise<void> {
+  const tokens = (await publicClient.readContract({
+    address: card,
+    abi: cardAbi,
+    functionName: "rewardTokens",
+  })) as Address[];
+
+  const list: RewardToken[] = [];
+  for (const token of tokens) {
+    const [symbol, tokenDecimals, totalFunded, pooled] = await Promise.all([
+      publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+      publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+      publicClient.readContract({ address: card, abi: cardAbi, functionName: "totalFunded", args: [token] }),
+      publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [card] }),
+    ]);
+    list.push({
+      address: token,
+      symbol: String(symbol),
+      decimals: Number(tokenDecimals),
+      funded: totalFunded,
+      pooled,
+    });
+  }
+  rewards.value = list;
+}
+
+async function loadInner(card: Address): Promise<void> {
+  const [token, length, issuedWeight] = await Promise.all([
+    publicClient.readContract({ address: card, abi: cardAbi, functionName: "paymentToken" }),
+    publicClient.readContract({ address: card, abi: cardAbi, functionName: "tiersLength" }),
+    publicClient.readContract({ address: card, abi: cardAbi, functionName: "totalWeight" }),
+  ]);
+  mintedWeight.value = issuedWeight;
+  decimals.value = await publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "decimals",
+  });
+  paymentToken.value = token;
+  await loadAllowance();
+
+  const rows: TierRow[] = [];
+  for (let i = 0; i < Number(length); i += 1) {
+    const info = await publicClient.readContract({
+      address: card,
+      abi: cardAbi,
+      functionName: "tierInfo",
+      args: [i],
+    });
+    rows.push({ id: i, price: info.price, weight: info.weight, maxSupply: info.maxSupply, minted: info.minted });
+  }
+  tiers.value = rows;
+
+  await loadRewards(card);
+  await loadTierArt(card);
+  await refreshPending(card);
+}
+
+/** 只重读待领与累计注入，用于每 2 秒的轻量刷新 */
+async function refreshPending(card?: Address): Promise<void> {
+  const target = card ?? CARD_ADDRESS;
+  const user = account.value;
+  if (!target) return;
+
+  mintedWeight.value = await publicClient.readContract({
+    address: target,
+    abi: cardAbi,
+    functionName: "totalWeight",
+  });
+
+  for (const reward of rewards.value) {
+    const [fundedAmount, pooled] = await Promise.all([
+      publicClient.readContract({
+        address: target,
+        abi: cardAbi,
+        functionName: "totalFunded",
+        args: [reward.address],
+      }),
+      publicClient.readContract({
+        address: reward.address,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [target],
+      }),
+    ]);
+    reward.funded = fundedAmount;
+    reward.pooled = pooled;
+  }
+
+  if (!user || myCards.value.length === 0) return;
+
+  const next: MyCard[] = [];
+  for (const item of myCards.value) {
+    const pending: bigint[] = [];
+    for (const reward of rewards.value) {
+      const amount = await publicClient.readContract({
+        address: target,
+        abi: cardAbi,
+        functionName: "pendingOf",
+        args: [item.tokenId, reward.address],
+      });
+      pending.push(amount);
+    }
+    next.push({ ...item, pending });
+  }
+  myCards.value = next;
+}
+
+/** 加载我的卡片列表（新铸造/转移后调用） */
+async function loadMyCards(card: Address): Promise<void> {
+  if (!account.value) {
+    myCards.value = [];
+    return;
+  }
+  const balance = await publicClient.readContract({
+    address: card,
+    abi: cardAbi,
+    functionName: "balanceOf",
+    args: [account.value],
+  });
+
+  const cards: MyCard[] = [];
+  for (let i = 0; i < Number(balance); i += 1) {
+    const tokenId = await publicClient.readContract({
+      address: card,
+      abi: cardAbi,
+      functionName: "tokenOfOwnerByIndex",
+      args: [account.value, BigInt(i)],
+    });
+    const tierId = await publicClient.readContract({
+      address: card,
+      abi: cardAbi,
+      functionName: "tierOf",
+      args: [tokenId],
+    });
+    const pending: bigint[] = [];
+    const claimed: bigint[] = [];
+    for (const reward of rewards.value) {
+      const [amount, claimedSoFar] = await Promise.all([
+        publicClient.readContract({
+          address: card,
+          abi: cardAbi,
+          functionName: "pendingOf",
+          args: [tokenId, reward.address],
+        }),
+        publicClient.readContract({
+          address: card,
+          abi: cardAbi,
+          functionName: "claimedAmount",
+          args: [tokenId, reward.address],
+        }),
+      ]);
+      pending.push(amount);
+      claimed.push(claimedSoFar);
+    }
+    cards.push({ tokenId, weight: tiers.value[tierId]?.weight ?? 0, pending, claimed });
+  }
+  myCards.value = cards;
+}
+
+async function load(): Promise<void> {
+  const card = CARD_ADDRESS;
+  if (!card) return;
+
+  loading.value = true;
+  error.value = "";
+  try {
+    // 先把时钟对齐链上，后面 refreshPending 建立的锚点才是可信的
+    await withTimeout(syncChainClock(), 5_000).catch(() => undefined);
+    await withTimeout(loadInner(card), 8_000);
+    await loadMyCards(card);
+    await loadFee();
+    await loadRouter();
+  } catch (cause) {
+    error.value = errorMessage(cause);
+  } finally {
+    loading.value = false;
+  }
+}
+
+/** 读分红路由的卡池占比，只用于文案说明 */
+async function loadRouter(): Promise<void> {
+  if (!FEE_ROUTER) return;
+  try {
+    const count = await publicClient.readContract({
+      address: FEE_ROUTER,
+      abi: feeRouterAbi,
+      functionName: "venueCount",
+    });
+    if (Number(count) > 0) {
+      const venue = await publicClient.readContract({
+        address: FEE_ROUTER,
+        abi: feeRouterAbi,
+        functionName: "venueAt",
+        args: [0n],
+      });
+      cardShareBps.value = Number(venue.cardShareBps);
+    }
+  } catch {
+    cardShareBps.value = null;
+  }
+}
+
+/** 读 WETH 金库的绩效费，只用于文案说明 */
+async function loadFee(): Promise<void> {
+  const weth = VAULTS.find((vault) => vault.key === "weth") ?? VAULTS[0];
+  if (!weth) return;
+  try {
+    const bps = await publicClient.readContract({
+      address: weth.address,
+      abi: vaultAbi,
+      functionName: "performanceFeeBps",
+    });
+    feeBps.value = Number(bps);
+  } catch {
+    feeBps.value = null;
+  }
+}
+
+/**
+ * 不再靠轮询让数字动：显示值由链上时钟推进（250ms 一帧），
+ * 链上只做低频校准（30s）：同时刷新待领金额和时钟偏差。
+ */
+const pollTimer = setInterval(() => {
+  void (async () => {
+    await syncChainClock();
+    if (!loading.value && CARD_ADDRESS) await refreshPending();
+  })();
+}, 30_000);
+
+const clockTimer = setInterval(() => {
+  nowMs.value = chainNow();
+}, 250);
+
+const vaultTimer = setInterval(() => {
+  if (wethVaultAddress.value) void wethVault.load();
+  if (usdcVaultAddress.value) void usdcVault.load();
+}, 60_000);
+
+onBeforeUnmount(() => {
+  clearInterval(pollTimer);
+  clearInterval(clockTimer);
+  clearInterval(vaultTimer);
+});
+
+async function mint(tierId: number): Promise<void> {
+  if (!isConnected.value || !walletClient() || !account.value || !CARD_ADDRESS) return;
+  const tier = tiers.value[tierId];
+  if (!tier) return;
+
+  busy.value = true;
+  busyTierId.value = tierId;
+  error.value = "";
+  notice.value = "";
+  txHash.value = "";
+  busyLabel.value = "";
+  try {
+    // 卡合约用 safeTransferFrom 收钱，先确认授权；不足就补一笔 approve
+    await ensureAllowance(tier.price);
+
+    // 先模拟一遍：授权不足 / 已售罄这类问题会在这里直接报错，
+    // 不会把钱包当成「高 gas 的不可能交易」塞进队列堵住 nonce。
+    const { request } = await publicClient.simulateContract({
+      address: CARD_ADDRESS,
+      abi: cardAbi,
+      functionName: "mint",
+      args: [tierId],
+      account: account.value,
+      chain: base,
+    });
+    const hash = await walletClient().writeContract(request);
+    txHash.value = hash;
+    await publicClient.waitForTransactionReceipt({ hash });
+    await load();
+  } catch (cause) {
+    error.value = errorMessage(cause);
+  } finally {
+    busy.value = false;
+    busyLabel.value = "";
+    busyTierId.value = null;
+  }
+}
+
+/** 读一次授权额度，用来决定按钮显示「铸造」还是「授权并铸造」 */
+async function loadAllowance(): Promise<void> {
+  const owner = account.value;
+  const token = paymentToken.value;
+  const card = CARD_ADDRESS;
+  if (!owner || !token || !card) {
+    allowance.value = null;
+    return;
+  }
+  try {
+    allowance.value = await publicClient.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: "allowance",
+      args: [owner, card],
+    });
+  } catch {
+    allowance.value = null;
+  }
+}
+
+/** 授权卡合约能拉取的支付代币数量；已经够就直接跳过 */
+async function ensureAllowance(amount: bigint): Promise<void> {
+  const owner = account.value;
+  const token = paymentToken.value;
+  const card = CARD_ADDRESS;
+  const client = walletClient();
+  if (!owner || !token || !card || !client) throw new Error("missing wallet context");
+
+  const current = await publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: [owner, card],
+  });
+  if (current >= amount) {
+    allowance.value = current;
+    return;
+  }
+
+  busyLabel.value = t("cards.approving");
+  const hash = await client.writeContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "approve",
+    args: [card, amount],
+    account: owner,
+    chain: base,
+  });
+  await publicClient.waitForTransactionReceipt({ hash });
+  allowance.value = amount;
+  busyLabel.value = "";
+}
+
+/**
+ * 一键领取：合约里的 claimAllTokens 一次交易领完名下所有卡。
+ * 只把链上已结算（pendingOf > 0）的卡放进去，否则会因为总额为 0 而 revert。
+ */
+async function claimEverything(): Promise<void> {
+  const card = CARD_ADDRESS;
+  const owner = account.value;
+  if (!card || !owner || !isConnected.value || myCards.value.length === 0) return;
+
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  txHash.value = "";
+  try {
+    const settled: bigint[] = [];
+    for (const item of myCards.value) {
+      const amounts = await Promise.all(
+        rewards.value.map((reward) =>
+          publicClient.readContract({
+            address: card,
+            abi: cardAbi,
+            functionName: "pendingOf",
+            args: [item.tokenId, reward.address],
+          }),
+        ),
+      );
+      if (amounts.some((amount) => amount > 0n)) settled.push(item.tokenId);
+    }
+
+    if (settled.length === 0) {
+      notice.value = t("cards.claimNotSettled");
+      return;
+    }
+
+    const { request } = await publicClient.simulateContract({
+      address: card,
+      abi: cardAbi,
+      functionName: "claimAllTokens",
+      args: [settled],
+      account: owner,
+      chain: base,
+    });
+    const hash = await walletClient().writeContract(request);
+    txHash.value = hash;
+    await publicClient.waitForTransactionReceipt({ hash });
+
+    anchors.clear();
+    await load();
+  } catch (cause) {
+    error.value = errorMessage(cause);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function claimAll(tokenId: bigint): Promise<void> {
+  if (!isConnected.value || !walletClient() || !account.value || !CARD_ADDRESS) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  txHash.value = "";
+  try {
+    // 先看链上有没有已结算的部分：页面上还在跳的部分可能刚累计出来、尚未入账，
+    // 那种情况下发交易只会 revert，直接给提示更好。
+    const card = CARD_ADDRESS;
+    const settled = await Promise.all(
+      rewards.value.map((reward) =>
+        publicClient.readContract({
+          address: card,
+          abi: cardAbi,
+          functionName: "pendingOf",
+          args: [tokenId, reward.address],
+        }),
+      ),
+    );
+    if (!settled.some((amount) => amount > 0n)) {
+      notice.value = t("cards.claimNotSettled");
+      return;
+    }
+
+    const { request } = await publicClient.simulateContract({
+      address: CARD_ADDRESS,
+      abi: cardAbi,
+      functionName: "claimAll",
+      args: [tokenId],
+      account: account.value,
+      chain: base,
+    });
+    const hash = await walletClient().writeContract(request);
+    txHash.value = hash;
+    await publicClient.waitForTransactionReceipt({ hash });
+    anchors.clear();
+    await load();
+  } catch (cause) {
+    error.value = errorMessage(cause);
+  } finally {
+    busy.value = false;
+  }
+}
+
+onMounted(() => {
+  void load();
+  if (wethVaultAddress.value) void wethVault.load();
+  if (usdcVaultAddress.value) void usdcVault.load();
+});
+watch(() => account.value, load);
+</script>

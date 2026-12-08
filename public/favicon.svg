@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <linearGradient id="a" x1="120" y1="26" x2="46" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF1E9B"/><stop offset="0.5" stop-color="#8F6CF2"/><stop offset="1" stop-color="#2BA9EE"/>
+    </linearGradient>
+    <linearGradient id="b" x1="120" y1="26" x2="194" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF1E9B"/><stop offset="0.55" stop-color="#FF6B4A"/><stop offset="1" stop-color="#FFC53D"/>
+    </linearGradient>
+    <linearGradient id="c" x1="70" y1="150" x2="170" y2="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#25C6F0"/><stop offset="0.55" stop-color="#3FD9B8"/><stop offset="1" stop-color="#FFC53D"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="56" fill="#070a12"/>
+  <!-- 16px 下只保留 A 的骨架，去掉交叉线，避免糊成一团 -->
+  <g transform="translate(10 6) scale(0.92)">
+    <g stroke="#070a12" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M120 28 L46 214"/><path d="M120 28 L194 214"/><path d="M74 152 H166"/>
+    </g>
+    <g stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M120 28 L46 214" stroke="url(#a)"/>
+      <path d="M120 28 L194 214" stroke="url(#b)"/>
+      <path d="M74 152 H166" stroke="url(#c)"/>
+    </g>
+  </g>
+</svg>

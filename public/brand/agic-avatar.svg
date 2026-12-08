@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="AGIC">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="-10%" r="95%">
+      <stop offset="0" stop-color="#182240" />
+      <stop offset="0.55" stop-color="#0C1120" />
+      <stop offset="1" stop-color="#070A12" />
+    </radialGradient>
+    <linearGradient id="flow" gradientUnits="userSpaceOnUse" x1="8" y1="0" x2="232" y2="240">
+      <stop offset="0" stop-color="#FF0B8F" />
+      <stop offset="0.18" stop-color="#8F6CF2" />
+      <stop offset="0.36" stop-color="#22C3F2" />
+      <stop offset="0.56" stop-color="#3FD9B8" />
+      <stop offset="0.78" stop-color="#FFC53D" />
+      <stop offset="1" stop-color="#FF6B4A" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)" />
+
+  <g transform="translate(106 106) scale(1.25)">
+    <g fill="none" stroke="#070a12" stroke-width="50" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M120 26 L38 214" />
+      <path d="M120 26 L202 214" />
+      <path d="M58 146 H182" />
+      <path d="M74 214 L170 150" />
+      <path d="M166 214 L70 150" />
+    </g>
+    <g fill="none" stroke="url(#flow)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M120 26 L38 214" />
+      <path d="M120 26 L202 214" />
+      <path d="M58 146 H182" />
+      <path d="M74 214 L170 150" />
+      <path d="M166 214 L70 150" />
+    </g>
+  </g>
+</svg>
