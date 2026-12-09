@@ -141,7 +141,13 @@
     <section class="panel panel--solid">
       <div class="panel-head">
         <h2>{{ t("cards.myCards") }}</h2>
-        <button class="btn tiny" :disabled="busy || !hasClaimable" @click="claimEverything()">
+        <!-- 只有一张卡时「全部卡片一起领」和行内「领取本卡」是同一个动作，不重复展示 -->
+        <button
+          v-if="myCards.length > 1"
+          class="btn tiny"
+          :disabled="busy || !hasClaimable"
+          @click="claimEverything()"
+        >
           {{ t("cards.claimEverything") }}
         </button>
       </div>
@@ -214,7 +220,7 @@ import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
 import { planApyOf } from "../config/pools";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
-import { publicClient, withTimeout } from "../lib/clients";
+import { publicClient, siteClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../lib/format";
 
@@ -456,9 +462,9 @@ function displayPending(card: MyCard, index: number): bigint {
   if (!reward) return 0n;
 
   const chainPending = card.pending?.[index] ?? 0n;
-  // 卡池里一分钱都没有（收益还没注入过）时不要臆造增长：
-  // 否则页面显示「能领 0.0001」但链上 pendingOf 是 0，点领取必然没反应。
-  if (reward.pooled === 0n) return chainPending;
+  // 卡池里没钱、或这张卡链上一分未结算，都不推算：
+  // 推算值不可领，显示了只会让人点「领取」然后发现没反应。
+  if (reward.pooled === 0n || chainPending === 0n) return chainPending;
 
   const scale = 10 ** reward.decimals;
   const chain = Number(chainPending) / scale;
@@ -946,7 +952,8 @@ async function claimEverything(): Promise<void> {
       return;
     }
 
-    const { request } = await publicClient.simulateContract({
+    // 预检模拟固定用本站节点：它一定在正确的链上，不受钱包节点能力差异影响
+    const { request } = await siteClient.simulateContract({
       address: card,
       abi: cardAbi,
       functionName: "claimAllTokens",
