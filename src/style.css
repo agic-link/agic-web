@@ -1283,14 +1283,46 @@ h2 .mono {
 /* ------------------------------------------------------------
    Buttons
    ------------------------------------------------------------ */
+/* 存入 / 取出 分段按钮：两个动作共用一个面板，靠标签切换逻辑 */
+.seg {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-block);
+}
+
+.seg__item {
+  padding: 7px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.seg__item:hover:not(.is-active) {
+  color: var(--text);
+}
+
+.seg__item.is-active {
+  background: linear-gradient(135deg, var(--accent), #38d8c6);
+  color: #04120d;
+}
+
 .btn {
   border: 1px solid transparent;
   background: linear-gradient(135deg, var(--accent), #38d8c6);
   color: #04120d;
   font-weight: 700;
   padding: 10px 18px;
-  border-radius: 999px;
-  cursor: pointer;
+  border-radius: 999px;  cursor: pointer;
   font-size: 13px;
   white-space: nowrap;
   transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;

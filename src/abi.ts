@@ -112,3 +112,10 @@ export const cardEventAbi = parseAbi([
   "event CardMinted(address indexed to, uint256 indexed tokenId, uint8 tierId, uint256 price)",
   "event Claimed(address indexed owner, uint256 indexed tokenId, address indexed token, uint256 amount)",
 ]);
+
+/** WETH：ETH ↔ WETH 包装，存 WETH 金库时用原生 ETH 补齐差额 */
+export const wethAbi = parseAbi([
+  "function deposit() payable",
+  "function withdraw(uint256 wad)",
+  "function balanceOf(address owner) view returns (uint256)",
+]);
