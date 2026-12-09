@@ -83,6 +83,7 @@ export const cardAbi = parseAbi([
   "function totalWeight() view returns (uint256)",
   "function rewardTokens() view returns (address[])",
   "function totalFunded(address token) view returns (uint256)",
+  "function accPerWeight(address token) view returns (uint256)",
   "function pendingOf(uint256 tokenId, address token) view returns (uint256)",
   "function claimedAmount(uint256 tokenId, address token) view returns (uint256)",
   "function pendingAll(uint256 tokenId) view returns (address[] tokens, uint256[] amounts)",

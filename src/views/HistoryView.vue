@@ -31,7 +31,7 @@
         <div class="timeline__body">
           <div class="timeline__row">
             <span class="timeline__kind">{{ kindLabel(record) }}</span>
-            <span class="timeline__time">{{ time(record.timestamp) }}</span>
+            <span class="timeline__time" :title="timeFull(record.timestamp)">{{ time(record.timestamp) }}</span>
           </div>
           <div class="timeline__row">
             <b class="timeline__amount">
@@ -77,7 +77,7 @@ import { onMounted, watch } from "vue";
 import { useHistory, type HistoryRecord } from "../composables/useHistory";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
-import { formatAmount, shortAddress } from "../lib/format";
+import { formatAmount, formatTime, formatTimeFull, shortAddress } from "../lib/format";
 
 const { account, isConnected } = useWallet();
 const { t, tag } = useI18n();
@@ -106,13 +106,12 @@ function kindLabel(record: HistoryRecord): string {
 }
 
 function time(timestamp: number): string {
-  if (!timestamp) return "—";
-  return new Date(timestamp * 1000).toLocaleString(tag.value, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // 按用户本地时区展示（formatTime 内部显式传 timeZone）
+  return formatTime(timestamp, tag.value);
+}
+
+function timeFull(timestamp: number): string {
+  return formatTimeFull(timestamp, tag.value);
 }
 
 onMounted(load);

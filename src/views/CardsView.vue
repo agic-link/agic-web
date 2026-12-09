@@ -335,7 +335,7 @@ function progress(tier: TierRow): string {
  * ------------------------------------------------------------------ */
 
 interface PendingAnchor {
-  /** 基准时间（毫秒，链上时钟） */
+  /** 基准时间（毫秒，单调时钟） */
   at: number;
   /** 基准金额（已换算成代币单位） */
   base: number;
@@ -344,35 +344,18 @@ interface PendingAnchor {
 const anchors = new Map<string, PendingAnchor>();
 
 /**
- * 时钟基准一律取链上：本地只负责在两次采样之间插值。
- * chainSkewMs = 最新区块时间戳 - 本地时刻，用它把 Date.now() 校正成「链上现在」。
- * 这样用户机器时间不准（时区/手动改表/漂移）也不会让待领算错或倒退。
+ * 插值用的时钟必须是**单调**的：用 `performance.now()` 而不是 `Date.now()`，
+ * 也不是链上区块时间。区块时间会被 fork 的 `evm_increaseTime` 推动，
+ * 每推进一次就可能让插值用的时间往回跳（表现为数字卡住或倒退）。
  */
-const chainSkewMs = ref(0);
+const MONO_ORIGIN = Date.now();
+const MONO_START = performance.now();
 
-function chainNow(): number {
-  return Date.now() + chainSkewMs.value;
+function nowFn(): number {
+  return MONO_ORIGIN + (performance.now() - MONO_START);
 }
 
-const nowMs = ref(chainNow());
-
-/** 从最新区块取时间戳，刷新本地与链上的时钟偏差 */
-async function syncChainClock(): Promise<void> {
-  try {
-    const block = await publicClient.getBlock({ blockTag: "latest" });
-    const skew = Number(block.timestamp) * 1000 - Date.now();
-    const drift = Math.abs(skew - chainSkewMs.value);
-    chainSkewMs.value = skew;
-    if (drift > 1_000 && anchors.size > 0) {
-      // 本地时钟和链上差得多：旧锛点的时间基准已不可信，
-      // 丢掩后由随后的 refreshPending 用链上数据重建
-      anchors.clear();
-      nowMs.value = chainNow();
-    }
-  } catch {
-    // 取不到就沿用上一次的偏差，不要退回本地裸时钟
-  }
-}
+const nowMs = ref(nowFn());
 
 /**
  * 每 1 份权重每秒的**实测**增量。
@@ -385,11 +368,11 @@ async function syncChainClock(): Promise<void> {
 function measuredRatePerWeight(reward: RewardToken): number | null {
   const sample = accSamples.get(reward.address.toLowerCase());
   if (!sample) return null;
-  const seconds = (sample.lastAt - sample.firstAt) / 1000;
-  if (seconds < 6) return null;
+  const seconds = Math.max(1, (sample.lastAt - sample.firstAt) / 1000);
   const delta = Number(sample.last - sample.first);
   if (delta <= 0) return 0;
-  return delta / 1e18 / seconds;
+  // accPerWeight 的单位是「每份权重的代币数量 × 1e18」，再除以代币精度换成代币单位
+  return delta / 1e18 / 10 ** reward.decimals / seconds;
 }
 
 /** 已确认金额 + 速率 × 已过时间；链上数字变大（新注入）时重新锚定，绝不倒回 */
@@ -507,7 +490,7 @@ const accSamples = new Map<string, { first: bigint; firstAt: number; last: bigin
 
 function sampleAcc(token: Address, acc: bigint): void {
   const key = token.toLowerCase();
-  const atMs = chainNow();
+  const atMs = nowFn();
   const prev = accSamples.get(key);
   if (!prev) {
     accSamples.set(key, { first: acc, firstAt: atMs, last: acc, lastAt: atMs });
@@ -728,9 +711,8 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    // 时钟对齐只影响待领插值的锚点，不必阻塞主数据；两者同时开始
-    const clock = withTimeout(syncChainClock(), 5_000).catch(() => undefined);
-    await Promise.all([clock, withTimeout(loadInner(card), 8_000)]);
+    // 首屏只要主数据；插值用的单调时钟不需要任何 RPC
+    await withTimeout(loadInner(card), 8_000);
     // loadInner 已经拿到「我持有几张卡」，卡详情 / 卡面 / ETH 余额一起发出去
     await Promise.all([loadMyCards(card), loadTierArt(card), loadEthBalance()]);
   } catch (cause) {
@@ -760,13 +742,12 @@ async function loadEthBalance(): Promise<void> {
  */
 const pollTimer = setInterval(() => {
   void (async () => {
-    await syncChainClock();
     if (!loading.value && CARD_ADDRESS) await refreshPending();
   })();
 }, 8_000);
 
 const clockTimer = setInterval(() => {
-  nowMs.value = chainNow();
+  nowMs.value = nowFn();
 }, 250);
 
 onBeforeUnmount(() => {

@@ -1,0 +1,11 @@
+[Unit]
+Description=AGIC settle: advance fork time, harvest vaults, distribute fees to cards
+After=agic-anvil.service
+Requires=agic-anvil.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/agic-settle
+ExecStart=/usr/bin/bash /home/ubuntu/agic-settle/settle.sh
+TimeoutStartSec=120

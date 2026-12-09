@@ -53,3 +53,51 @@ export function formatApy(apy: number | null | undefined): string {
   if (apy > 0 && apy < 0.0001) return "<0.01%";
   return `${(apy * 100).toFixed(2)}%`;
 }
+
+/**
+ * 把链上秒级时间戳显示成**用户本地时区**的时间。
+ *
+ * 显式传 `timeZone`（浏览器解析出来的那个），不再依赖各浏览器对默认行为的小差异；
+ * 跨年的记录补上年份，否则只显示月-日 时:分。
+ */
+export function formatTime(seconds: number, locale = "zh-CN"): string {
+  if (!seconds) return "—";
+  const date = new Date(seconds * 1000);
+  const now = new Date();
+  const sameYear = date.getFullYear() === now.getFullYear();
+
+  return date.toLocaleString(locale, {
+    ...(sameYear ? {} : { year: "numeric" as const }),
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: TIME_ZONE,
+  });
+}
+
+/** 悬浮提示用的完整时间（带秒和时区名） */
+export function formatTimeFull(seconds: number, locale = "zh-CN"): string {
+  if (!seconds) return "";
+  return new Date(seconds * 1000).toLocaleString(locale, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone: TIME_ZONE,
+    timeZoneName: "short",
+  });
+}
+
+/** 浏览器所在时区（用户本地时区），用于上面两个函数 */
+export const TIME_ZONE = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+})();
