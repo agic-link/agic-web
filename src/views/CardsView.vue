@@ -12,10 +12,6 @@
     <!-- 铸造/领取的反馈放在页面顶部，错误不会被挤到下面看不见 -->
     <p v-if="error" class="err">{{ error }}</p>
     <p v-if="notice" class="notice">{{ notice }}</p>
-    <p v-if="txHash" class="ok">
-      {{ t("actions.submitted") }}
-      <a :href="`https://basescan.org/tx/${txHash}`" target="_blank" rel="noreferrer">{{ shortAddress(txHash) }}</a>
-    </p>
 
     <div class="tiers">
       <article
@@ -212,7 +208,7 @@ import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
 import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
-import { formatAmount, shortAddress } from "../lib/format";
+import { formatAmount } from "../lib/format";
 
 interface TierRow {
   id: number;
@@ -262,7 +258,6 @@ const busyTierId = ref<number | null>(null);
 const loading = ref(false);
 const error = ref("");
 const notice = ref("");
-const txHash = ref("");
 
 const fmt = (value: bigint) => formatAmount(value, decimals.value, 4);
 
@@ -685,7 +680,6 @@ async function mint(tierId: number): Promise<void> {
   busyTierId.value = tierId;
   error.value = "";
   notice.value = "";
-  txHash.value = "";
   busyLabel.value = "";
   try {
     // 卡合约用 safeTransferFrom 收钱，先确认授权；不足就补一笔 approve
@@ -702,7 +696,6 @@ async function mint(tierId: number): Promise<void> {
       chain: CHAIN,
     });
     const hash = await walletClient().writeContract(request);
-    txHash.value = hash;
     await publicClient.waitForTransactionReceipt({ hash });
     await load();
   } catch (cause) {
@@ -780,7 +773,6 @@ async function claimEverything(): Promise<void> {
   busy.value = true;
   error.value = "";
   notice.value = "";
-  txHash.value = "";
   try {
     const settled: bigint[] = [];
     for (const item of myCards.value) {
@@ -811,7 +803,6 @@ async function claimEverything(): Promise<void> {
       chain: CHAIN,
     });
     const hash = await walletClient().writeContract(request);
-    txHash.value = hash;
     await publicClient.waitForTransactionReceipt({ hash });
 
     anchors.clear();
@@ -828,7 +819,6 @@ async function claimAll(tokenId: bigint): Promise<void> {
   busy.value = true;
   error.value = "";
   notice.value = "";
-  txHash.value = "";
   try {
     // 先看链上有没有已结算的部分：页面上还在跳的部分可能刚累计出来、尚未入账，
     // 那种情况下发交易只会 revert，直接给提示更好。
@@ -857,7 +847,6 @@ async function claimAll(tokenId: bigint): Promise<void> {
       chain: CHAIN,
     });
     const hash = await walletClient().writeContract(request);
-    txHash.value = hash;
     await publicClient.waitForTransactionReceipt({ hash });
     anchors.clear();
     await load();

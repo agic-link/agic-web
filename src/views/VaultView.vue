@@ -100,10 +100,6 @@
       </p>
       <p v-if="mode === 'deposit' && isWeth" class="hint">{{ t("actions.wrapHint") }}</p>
       <p v-if="!isConnected" class="hint">{{ t("actions.connectFirst") }}</p>
-      <p v-if="txHash" class="ok">
-        {{ t("actions.submitted") }}
-        <a :href="`https://basescan.org/tx/${txHash}`" target="_blank" rel="noreferrer">{{ shortAddress(txHash) }}</a>
-      </p>
       <p v-if="error" class="err">{{ error }}</p>
       <p v-if="loading" class="hint">{{ t("actions.loading") }}</p>
     </div>
@@ -150,7 +146,7 @@ import { useVaultData } from "../composables/useVaultData";import { useWallet } 
 import { useI18n } from "../i18n";
 import { publicClient } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
-import { formatAmount, formatApy, percentOf, shortAddress, toInputAmount } from "../lib/format";
+import { formatAmount, formatApy, percentOf, toInputAmount } from "../lib/format";
 
 const props = defineProps<{ address: string }>();
 
@@ -187,7 +183,6 @@ const amount = ref("");
 const mode = ref<"deposit" | "withdraw">("deposit");
 const busy = ref(false);
 const error = ref("");
-const txHash = ref("");
 
 const WETH = "0x4200000000000000000000000000000000000006" as Address;
 /** 留一点 ETH 付 gas，不然 Max 会把 gas 也存进去 */
@@ -250,7 +245,6 @@ function switchMode(next: "deposit" | "withdraw"): void {
   mode.value = next;
   amount.value = "";
   error.value = "";
-  txHash.value = "";
 }
 
 async function loadPosition(): Promise<void> {
@@ -331,7 +325,6 @@ async function deposit(): Promise<void> {
 
   busy.value = true;
   error.value = "";
-  txHash.value = "";
   try {
     const value = amountValue.value;
 
@@ -377,7 +370,6 @@ async function deposit(): Promise<void> {
       functionName: "deposit",
       args: [value, user],
     });
-    txHash.value = hash;
     await waitConfirmed(hash);
     amount.value = "";
     await refreshAll();
@@ -395,7 +387,6 @@ async function withdraw(): Promise<void> {
 
   busy.value = true;
   error.value = "";
-  txHash.value = "";
   try {
     const hash = await walletClient().writeContract({
       account: user,
@@ -405,7 +396,6 @@ async function withdraw(): Promise<void> {
       functionName: "withdraw",
       args: [amountValue.value, user, user],
     });
-    txHash.value = hash;
     await waitConfirmed(hash);
     amount.value = "";
     await refreshAll();
