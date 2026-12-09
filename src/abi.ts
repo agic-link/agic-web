@@ -120,9 +120,11 @@ export const wethAbi = parseAbi([
   "function balanceOf(address owner) view returns (uint256)",
 ]);
 
-/** AgicZap：把「ETH→WETH + 授权 + 存入/买卡」压成一笔 */
+/** AgicZap：把「ETH→WETH + 授权 + 存入/买卡」压成一笔；multicall 可任意组合本合约的函数 */
 export const zapAbi = parseAbi([
   "function depositTo(address vault, uint256 assets, address receiver) payable returns (uint256 shares)",
   "function mintCard(address card, uint8 tierId, address receiver) payable returns (uint256 tokenId)",
+  "function wrapEth(uint256 amount) payable",
+  "function multicall(bytes[] data) payable returns (bytes[] results)",
   "function weth() view returns (address)",
 ]);
