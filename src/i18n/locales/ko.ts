@@ -114,6 +114,8 @@ export const ko: Record<string, string> = {
   "cards.approveAndMint": "승인 후 발행",
   "cards.soldOut": "매진",
   "cards.insufficient": "잔액 부족",
+  "cards.claimNothing": "수령할 금액 없음",
+  "cards.pendingWaiting": "카드 풀에 아직 수익이 주입되지 않았습니다. 금고 정산 후 수령 가능 금액이 표시됩니다.",
   "cards.wrapping": "ETH 래핑 중…",
   "cards.myCards": "내 카드",
   "cards.claimEverything": "전체 수령",

@@ -141,14 +141,18 @@
     <section class="panel panel--solid">
       <div class="panel-head">
         <h2>{{ t("cards.myCards") }}</h2>
-        <button class="btn tiny" :disabled="busy || myCards.length === 0" @click="claimEverything()">
+        <button class="btn tiny" :disabled="busy || !hasClaimable" @click="claimEverything()">
           {{ t("cards.claimEverything") }}
         </button>
       </div>
       <p v-if="!isConnected" class="hint">{{ t("cards.connectFirst") }}</p>
       <p v-else-if="loading" class="hint">{{ t("actions.loading") }}</p>
       <p v-else-if="myCards.length === 0" class="hint">{{ t("cards.noCards") }}</p>
+      <p v-else-if="cardPoolEmpty" class="hint hint--tight">{{ t("cards.pendingWaiting") }}</p>
       <p v-else class="hint hint--tight">{{ t("cards.pendingLive") }}</p>
+      <!-- 领取的反馈要在按钮附近，否则会以为「点了没反应」 -->
+      <p v-if="notice" class="notice">{{ notice }}</p>
+      <p v-if="error" class="err">{{ error }}</p>
       <div v-if="isConnected && !loading && myCards.length > 0" class="table-wrap">
         <table class="cards-table">
           <thead>
@@ -185,8 +189,8 @@
                 <span class="num">{{ formatAmount(row.claimed?.[index] ?? 0n, rewards[index]?.decimals ?? 18, 4) }}</span>
               </td>
               <td class="right cell-action">
-                <button class="btn tiny" :disabled="busy" @click="claimAll(row.tokenId)">
-                  {{ t("cards.claimAll") }}
+                <button class="btn tiny" :disabled="busy || !row.claimable" @click="claimAll(row.tokenId)">
+                  {{ row.claimable ? t("cards.claimAll") : t("cards.claimNothing") }}
                 </button>
               </td>
             </tr>
@@ -451,8 +455,13 @@ function displayPending(card: MyCard, index: number): bigint {
   const reward = rewards.value[index];
   if (!reward) return 0n;
 
+  const chainPending = card.pending?.[index] ?? 0n;
+  // 卡池里一分钱都没有（收益还没注入过）时不要臆造增长：
+  // 否则页面显示「能领 0.0001」但链上 pendingOf 是 0，点领取必然没反应。
+  if (reward.pooled === 0n) return chainPending;
+
   const scale = 10 ** reward.decimals;
-  const chain = Number(card.pending?.[index] ?? 0n) / scale;
+  const chain = Number(chainPending) / scale;
   const key = `${card.tokenId}-${reward.address}`;
   const at = nowMs.value;
 
@@ -466,7 +475,9 @@ function displayPending(card: MyCard, index: number): bigint {
   // 时钟校正可能让 nowMs 回跳，夹住避免显示倒退
   const elapsed = Math.max(0, at - anchor.at);
   const grown = anchor.base + (rate * elapsed) / 1000;
-  return BigInt(Math.floor(grown * scale));
+  const value = BigInt(Math.floor(grown * scale));
+  // 最多只能领到池子里现有的量
+  return value > reward.pooled ? reward.pooled : value;
 }
 
 /** 表格行：待领按本地推算展开，其余字段沿用链上值 */
@@ -482,6 +493,12 @@ const liveRows = computed(() =>
     }),
   })),
 );
+
+/** 有任何一张卡在链上有已结算的待领 */
+const hasClaimable = computed(() => liveRows.value.some((row) => row.claimable));
+
+/** 卡池里一个子儿都没有（还没注入过收益）：此时没有任何东西可领 */
+const cardPoolEmpty = computed(() => rewards.value.length > 0 && rewards.value.every((reward) => reward.pooled === 0n));
 
 /** 金额很小时给更多小数位，否则看不到每秒的变化 */
 function liveDigits(value: bigint, tokenDecimals: number): number {

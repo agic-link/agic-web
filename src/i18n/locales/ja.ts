@@ -114,6 +114,8 @@ export const ja: Record<string, string> = {
   "cards.approveAndMint": "承認して発行",
   "cards.soldOut": "完売",
   "cards.insufficient": "残高不足",
+  "cards.claimNothing": "受取対象なし",
+  "cards.pendingWaiting": "カードプールにはまだ収益が入っていません。金庫の決済後に受取可能額が表示されます。",
   "cards.zapMissing": "代行コントラクト（VITE_ZAP）が未設定です",
   "cards.wrapping": "ETH をラップ中…",
   "cards.myCards": "保有カード",

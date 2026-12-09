@@ -115,6 +115,8 @@ export const zhHant: Record<string, string> = {
   "cards.approveAndMint": "授權並鑄造",
   "cards.soldOut": "已售罄",
   "cards.insufficient": "餘額不足",
+  "cards.claimNothing": "暫無可領",
+  "cards.pendingWaiting": "卡池還沒收到過收益：金庫結算後這裡才會出現可領取金額。",
   "cards.wrapping": "正在 wrap…",
   "cards.myCards": "我的卡片",
   "cards.claimEverything": "全部領取",
