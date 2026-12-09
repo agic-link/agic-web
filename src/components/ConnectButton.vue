@@ -36,10 +36,6 @@
         <button v-if="isWrongChain" class="btn warn full" @click="switchToBase">{{ t("wallet.switch") }}</button>
 
         <div class="wallet-actions">
-          <button class="wallet-action" @click="switchAccount">
-            {{ t("wallet.switchAccount") }}
-            <span aria-hidden="true">↺</span>
-          </button>
           <button class="wallet-action danger" @click="disconnectAndClose">
             {{ t("wallet.disconnect") }}
             <span aria-hidden="true">⏻</span>
@@ -70,7 +66,6 @@ const {
   isWrongChain,
   connect,
   disconnect,
-  switchAccount,
   copyAddress,
   switchToBase,
 } = useWallet();

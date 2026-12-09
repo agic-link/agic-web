@@ -131,25 +131,6 @@ export function useWallet() {
     error.value = "";
   }
 
-  async function switchAccount(): Promise<void> {
-    const eth = injected();
-    if (!eth) return;
-    error.value = "";
-    try {
-      try {
-        await eth.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
-      } catch {
-        // 部分钱包不支持 requestPermissions，忽略后直接请求账户
-      }
-      const accounts = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
-      account.value = accounts[0];
-      localStorage.removeItem(DISCONNECT_KEY);
-      await refreshBalance();
-    } catch (cause) {
-      error.value = errorMessage(cause);
-    }
-  }
-
   async function copyAddress(): Promise<void> {
     if (!account.value) return;
     try {
@@ -198,7 +179,6 @@ export function useWallet() {
     isWrongChain,
     connect,
     disconnect,
-    switchAccount,
     copyAddress,
     refresh,
     refreshBalance,

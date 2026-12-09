@@ -2,20 +2,26 @@
 Description=AGIC Base fork (anvil)
 After=network-online.target
 Wants=network-online.target
+# 永不因重启次数过多被 systemd 放弃（默认 5 次/10s 就锁死，再也不会自启）
+StartLimitIntervalSec=0
 
 [Service]
 User=ubuntu
 WorkingDirectory=/home/ubuntu/agic-web
 # 上游用 publicnode：mainnet.base.org 的头块会滞后一两千块，固定块高时容易拉不到
+# fork-retry-backoff：上游短暂 429/超时时退避重试，而不是直接退出被反复重启
 ExecStart=/home/ubuntu/.foundry/bin/anvil \
     --fork-url https://base-rpc.publicnode.com \
     --fork-block-number 68200000 \
     --host 172.17.0.1 --port 8545 \
     --state /home/ubuntu/agic-web/data/state.json \
     --state-interval 60 \
+    --fork-retry-backoff 3000 \
     --allow-origin https://agic.link
 Restart=always
 RestartSec=5
+# 停止时给 anvil 时间把内存状态刷盘
+TimeoutStopSec=30
 LimitNOFILE=65535
 
 [Install]

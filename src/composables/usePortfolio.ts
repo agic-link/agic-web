@@ -97,29 +97,31 @@ export function usePortfolio() {
         publicClient.readContract({ address: item.address, abi: vaultAbi, functionName: "totalSupply" }),
       ]);
 
-      const sources = await Promise.all(
-        sourceList.map(async (source) => {
-          const [current, apy] = await Promise.all([
-            publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" }),
-            readSourceApy(source).catch(() => ({ apy: null })),
-          ]);
-          return { address: source, current, apy: apy.apy };
-        }),
+      // 页面统一用计划表的评估 APY；链上采样只在计划表里没有这个池子时兜底
+      const planApyByLabel = new Map(poolPlan(item.key).map((entry) => [entry.label, entry.apyBps / 10_000]));
+      const sources = (
+        await Promise.all(
+          sourceList.map(async (source) => {
+            const [current, apy] = await Promise.all([
+              publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" }),
+              readSourceApy(source).catch(() => ({ apy: null })),
+            ]);
+            const planned = planApyByLabel.get(sourceLabel(source));
+            return { address: source, current, apy: planned ?? apy.apy };
+          }),
+        )
       );
 
       // 仓位：只读 share 余额，再按 totalAssets/totalSupply 换算，避免再拉一次重的 convertToAssets
       const userAssets = await readUserAssets(item.address, user, total, supply);
       if (run !== runId) return; // 已有更新的一轮，丢弃这次结果
 
-      // 权重用链上实情，APY 用计划表，和「池子」页保持一致
-      const planApyByLabel = new Map(poolPlan(item.key).map((entry) => [entry.label, entry.apyBps / 10_000]));
+      // 权重用链上实情，APY 已按计划表回填，和「池子」页保持一致
       let weighted = 0;
       let deployed = 0n;
       for (const source of sources) {
-        if (source.current === 0n) continue;
-        const apy = planApyByLabel.get(sourceLabel(source.address));
-        if (apy === undefined) continue;
-        weighted += apy * Number(source.current);
+        if (source.current === 0n || source.apy === null) continue;
+        weighted += source.apy * Number(source.current);
         deployed += source.current;
       }
 

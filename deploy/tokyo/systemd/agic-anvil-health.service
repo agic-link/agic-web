@@ -1,0 +1,7 @@
+[Unit]
+Description=AGIC anvil health probe
+After=agic-anvil.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/agic-anvil-health.sh

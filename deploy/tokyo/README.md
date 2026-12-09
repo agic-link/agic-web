@@ -61,3 +61,42 @@ sudo docker exec root_nginx_1 nginx -t && sudo docker exec root_nginx_1 nginx -s
 - **fork 块高写死在 systemd 里**（68200000）；想刷新到最新块要改 unit + bump `AGIC_SALT_NS` 重新部署，因为状态文件里已经有旧块的缓存。
 - **keeper 没部署**：东京服务器上没有 node 运行时，观察/提案进程目前仍在本地跑。
 - 磁盘：fork 状态文件会缓慢增长（分钟级落盘），目前占用很小。
+
+## 可用性约定（重要）
+
+**fork 节点是常驻服务，任何代码改动都不需要动它。**
+
+- 重新部署合约：`Deploy.s.sol` 的 salt 命名空间是 `AGIC_SALT_NS`，bump 到 `agic-base-v2`
+  就能在**同一个运行中的 fork** 上拿到一套新地址，节点不用重启、状态不用清。
+- 换前端：只替换 `/home/ubuntu/agic-web/dist`（目录是挂载进容器的），`agic-web`
+  容器和 anvil 都不用重启。
+- 只有改 `--fork-url` / `--fork-block-number` / 端口时才需要 `systemctl restart agic-anvil`，
+  而且那会导致 `state.json` 里的旧块缓存失效，等于重来一遍。
+
+加固手段：
+
+| 项 | 作用 |
+|---|---|
+| `StartLimitIntervalSec=0` | systemd 不会因为「重启太频繁」而彻底放弃拉起 |
+| `--fork-retry-backoff 3000` | 上游 429/超时时退避重试，而不是直接退出 |
+| `TimeoutStopSec=30` | 停止前有足够时间把内存状态刷盘 |
+| `agic-anvil-health.timer` | 每 2 分钟探活一次，**连续两次**失败才 `systemctl restart`，避免网络抖动导致抖动重启 |
+
+## 给测试地址充值
+
+```bash
+RPC=http://172.17.0.1:8545
+ADDR=0x37D2AC60E6fB6B0c54969F75D10245Bff815bce3
+USDC=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+
+# ETH：直接改余额（0x6c6b935b8bbd400000 = 2000e18）
+cast rpc anvil_setBalance $ADDR 0x6c6b935b8bbd400000 --rpc-url $RPC
+
+# USDC：balanceOf 在 slot 9，直接改存储槽（2000e6 = 2e12 = 0x1d1a94a2000）
+SLOT=$(cast index address $ADDR 9)
+cast rpc anvil_setStorageAt $USDC $SLOT 0x000000000000000000000000000000000000000000000000000001d1a94a2000 --rpc-url $RPC
+```
+
+> 2026-12-10 已给 `0x37D2AC60E6fB6B0c54969F75D10245Bff815bce3` 充了 **2,000 ETH + 2,000,000 USDC**。
+> 注意这是直接写存储，不会增加 USDC 的 `totalSupply`；只用于演示。
+
