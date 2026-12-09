@@ -52,6 +52,7 @@ export function useWallet() {
     const eth = injected();
     provider.value = eth;
     if (!eth) return;
+    bind();
 
     // 用户主动断开后，不再自动连回来
     if (localStorage.getItem(DISCONNECT_KEY) === "1") {
@@ -74,31 +75,41 @@ export function useWallet() {
     }
   }
 
+  /** 给钱包“添加/切换网络”用的参数，自动添加失败时界面会把它显式展示出来 */
+  const chainParams = {
+    chainId: chainIdHex,
+    chainName: CHAIN.name,
+    nativeCurrency: CHAIN.nativeCurrency,
+    rpcUrls: [...CHAIN.rpcUrls.default.http],
+    blockExplorerUrls: [CHAIN.blockExplorers?.default.url ?? "https://basescan.org"],
+  };
+
+  /**
+   * 切到本站的链。不再只认 4902：不同钱包把“未知链”包成 4902 / -32603 / 4901，
+   * 只看 code 会导致切不动也不报错（点了没反应）。这里失败就一律走 add，再不行把错误显示出来。
+   */
   async function switchToBase(): Promise<void> {
     const eth = injected();
-    if (!eth) return;
+    if (!eth) {
+      error.value = useI18n().t("wallet.noWallet");
+      return;
+    }
+    error.value = "";
     try {
       await eth.request({
         method: "wallet_switchEthereumChain",
         params: [{ chainId: chainIdHex }],
       });
-    } catch (cause) {
-      const code = (cause as { code?: number }).code;
-      if (code !== 4902) throw cause;
-      // 4902 = 钱包里没这条链（fork 的自定义 chainId 一定走到这里）
-      await eth.request({
-        method: "wallet_addEthereumChain",
-        params: [
-          {
-            chainId: chainIdHex,
-            chainName: CHAIN.name,
-            nativeCurrency: CHAIN.nativeCurrency,
-            rpcUrls: [...CHAIN.rpcUrls.default.http],
-            blockExplorerUrls: [CHAIN.blockExplorers?.default.url ?? "https://basescan.org"],
-          },
-        ],
-      });
+    } catch {
+      // 钱包里没这条链（fork 的自定义 chainId 一定会走到这里）—— 直接请求添加
+      try {
+        await eth.request({ method: "wallet_addEthereumChain", params: [chainParams] });
+      } catch (cause) {
+        error.value = errorMessage(cause);
+      }
     }
+    // 不管成功与否都重读一次，成功就自动更新 isWrongChain，失败也能拿到真实状态
+    await refresh();
   }
 
   async function connect(): Promise<void> {
@@ -175,6 +186,7 @@ export function useWallet() {
     error,
     chainName,
     explorerUrl,
+    chainParams,
     hasWallet,
     isConnected,
     isWrongChain,

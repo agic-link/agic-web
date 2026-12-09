@@ -1527,6 +1527,50 @@ h2 .mono {
   gap: 8px;
 }
 
+/* 自动添加网络失败时的手动参数区 */
+.wallet-chain {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-block);
+}
+
+.wallet-chain__title {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.wallet-chain dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.wallet-chain dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.wallet-chain dt {
+  color: var(--muted);
+}
+
+.wallet-chain dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.wallet-chain__copy {
+  margin-top: 8px;
+  width: 100%;
+}
+
 .wallet-stats div {
   display: grid;
   gap: 3px;
