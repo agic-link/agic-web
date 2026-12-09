@@ -113,6 +113,8 @@ export const ko: Record<string, string> = {
   "cards.mint": "발행",
   "cards.approveAndMint": "승인 후 발행",
   "cards.soldOut": "매진",
+  "cards.insufficient": "잔액 부족",
+  "cards.wrapping": "ETH 래핑 중…",
   "cards.myCards": "내 카드",
   "cards.claimEverything": "전체 수령",
   "cards.claimBatchSubmitted": "{count}장의 수령을 하나의 요청으로 묶어 전송했습니다.",

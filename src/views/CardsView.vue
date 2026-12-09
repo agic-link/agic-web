@@ -47,7 +47,7 @@
 
         <button
           class="btn full"
-          :disabled="busy || !isConnected || tier.minted >= tier.maxSupply"
+          :disabled="busy || !isConnected || tier.minted >= tier.maxSupply || !canAfford(tier)"
           @click="mint(tier.id)"
         >
           {{
@@ -55,13 +55,18 @@
               ? busyLabel
               : tier.minted >= tier.maxSupply
                 ? t("cards.soldOut")
-                : allowance !== null && allowance < tier.price
-                  ? t("cards.approveAndMint")
-                  : t("cards.mint")
+                : !canAfford(tier)
+                  ? t("cards.insufficient")
+                  : allowance !== null && allowance < tier.price
+                    ? t("cards.approveAndMint")
+                    : t("cards.mint")
           }}
         </button>
       </article>
     </div>
+
+    <!-- 卡片只收 WETH，钱包里只有 ETH 时说明一下：提交时会自动 wrap 差额 -->
+    <p v-if="isConnected && needWrap" class="hint">{{ t("actions.wrapHint") }}</p>
 
     <p class="hint tiers-note">{{ t("cards.shareNote", { total: totalWeight }) }}</p>
 
@@ -201,7 +206,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { type Address } from "viem";
 
 
-import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi } from "../abi";
+import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi, wethAbi } from "../abi";
 import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
 import { planApyOf } from "../config/pools";
 import { useWallet } from "../composables/useWallet";
@@ -258,6 +263,60 @@ const busyTierId = ref<number | null>(null);
 const loading = ref(false);
 const error = ref("");
 const notice = ref("");
+
+const WETH = "0x4200000000000000000000000000000000000006" as Address;
+/** 留一点 ETH 付 gas，不然会把 gas 也 wrap 进去 */
+const GAS_RESERVE = 500_000_000_000_000n;
+/** 钱包里的支付代币（WETH）余额 */
+const payBalance = ref(0n);
+/** 钱包里的原生 ETH 余额：卡只收 WETH，只有 ETH 时要先 wrap */
+const ethBalance = ref(0n);
+/** 余额是否已经读到：没读到之前不要把按钮误判成「余额不足」 */
+const balancesReady = ref(false);
+
+const isWethPayment = computed(() => paymentToken.value?.toLowerCase() === WETH.toLowerCase());
+
+/** 可用于 wrap 的 ETH（扣除 gas 预留） */
+const spendableEth = computed(() => (ethBalance.value > GAS_RESERVE ? ethBalance.value - GAS_RESERVE : 0n));
+
+/** 这一档买不买得起：WETH 余额 + （WETH 支付时）可 wrap 的 ETH */
+function canAfford(tier: TierRow): boolean {
+  if (!isConnected.value || !balancesReady.value) return true;
+  return payBalance.value + (isWethPayment.value ? spendableEth.value : 0n) >= tier.price;
+}
+
+/** 至少有一档需要先 wrap 才能买 */
+const needWrap = computed(
+  () =>
+    balancesReady.value &&
+    isWethPayment.value &&
+    spendableEth.value > 0n &&
+    tiers.value.some((tier) => payBalance.value < tier.price),
+);
+
+async function loadWalletBalances(): Promise<void> {
+  const owner = account.value;
+  const token = paymentToken.value;
+  if (!owner) {
+    payBalance.value = 0n;
+    ethBalance.value = 0n;
+    balancesReady.value = true;
+    return;
+  }
+  try {
+    const [tokenBalance, native] = await Promise.all([
+      token
+        ? publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] })
+        : Promise.resolve(0n as bigint),
+      publicClient.getBalance({ address: owner }),
+    ]);
+    payBalance.value = tokenBalance;
+    ethBalance.value = native;
+    balancesReady.value = true;
+  } catch {
+    // 读不到就沿用上一次的数值，不阻塞其它流程
+  }
+}
 
 const fmt = (value: bigint) => formatAmount(value, decimals.value, 4);
 
@@ -670,8 +729,10 @@ async function load(): Promise<void> {
     // 时钟对齐只影响待领插值的锚点，不必阻塞主数据；两者同时开始
     const clock = withTimeout(syncChainClock(), 5_000).catch(() => undefined);
     await Promise.all([clock, withTimeout(loadInner(card), 8_000)]);
+    // paymentToken 到这个时候才知道，余额读要放在它后面
+    const balances = loadWalletBalances();
     await loadMyCards(card);
-    await side;
+    await Promise.all([side, balances]);
   } catch (cause) {
     error.value = errorMessage(cause);
   } finally {
@@ -756,6 +817,8 @@ async function mint(tierId: number): Promise<void> {
   try {
     // 卡合约用 safeTransferFrom 收钱，先确认授权；不足就补一笔 approve
     await ensureAllowance(tier.price);
+    // 钱包里 WETH 不够就用原生 ETH 补（卡只收 WETH，用户往往只有 ETH）
+    await ensurePaymentBalance(tier.price);
 
     // 先模拟一遍：授权不足 / 已售罄这类问题会在这里直接报错，
     // 不会把钱包当成「高 gas 的不可能交易」塞进队列堵住 nonce。
@@ -780,8 +843,7 @@ async function mint(tierId: number): Promise<void> {
 }
 
 /** 读一次授权额度，用来决定按钮显示「铸造」还是「授权并铸造」 */
-async function loadAllowance(): Promise<void> {
-  const owner = account.value;
+async function loadAllowance(): Promise<void> {  const owner = account.value;
   const token = paymentToken.value;
   const card = CARD_ADDRESS;
   if (!owner || !token || !card) {
@@ -830,6 +892,45 @@ async function ensureAllowance(amount: bigint): Promise<void> {
   });
   await publicClient.waitForTransactionReceipt({ hash });
   allowance.value = amount;
+  busyLabel.value = "";
+}
+
+/**
+ * 铸造是 `safeTransferFrom` 拉 WETH，钱包里只有原生 ETH 的话会 revert。
+ * 所以先把差额 wrap 成 WETH，再走授权 + 铸造。
+ */
+async function ensurePaymentBalance(price: bigint): Promise<void> {
+  const owner = account.value;
+  const token = paymentToken.value;
+  const client = walletClient();
+  if (!owner || !token || !client) throw new Error("missing wallet context");
+
+  const [balance, native] = await Promise.all([
+    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+    publicClient.getBalance({ address: owner }),
+  ]);
+  payBalance.value = balance;
+  ethBalance.value = native;
+  balancesReady.value = true;
+  if (balance >= price) return;
+
+  // 非 WETH 支付时没有原生币可补
+  if (token.toLowerCase() !== WETH.toLowerCase()) throw new Error(t("cards.insufficient"));
+
+  const shortfall = price - balance;
+  if (native < shortfall + GAS_RESERVE) throw new Error(t("actions.insufficientEth"));
+
+  busyLabel.value = t("cards.wrapping");
+  const wrapHash = await client.writeContract({
+    account: owner,
+    chain: CHAIN,
+    address: WETH,
+    abi: wethAbi,
+    functionName: "deposit",
+    value: shortfall,
+  });
+  await publicClient.waitForTransactionReceipt({ hash: wrapHash });
+  payBalance.value = balance + shortfall;
   busyLabel.value = "";
 }
 

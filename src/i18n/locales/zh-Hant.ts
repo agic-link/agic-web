@@ -113,6 +113,8 @@ export const zhHant: Record<string, string> = {
   "cards.mint": "鑄造",
   "cards.approveAndMint": "授權並鑄造",
   "cards.soldOut": "已售罄",
+  "cards.insufficient": "餘額不足",
+  "cards.wrapping": "正在 wrap…",
   "cards.myCards": "我的卡片",
   "cards.claimEverything": "全部領取",
   "cards.claimBatchSubmitted": "已將 {count} 張卡的領取打包成一次請求送出。",

@@ -113,6 +113,8 @@ export const ja: Record<string, string> = {
   "cards.mint": "発行",
   "cards.approveAndMint": "承認して発行",
   "cards.soldOut": "完売",
+  "cards.insufficient": "残高不足",
+  "cards.wrapping": "ETH をラップ中…",
   "cards.myCards": "保有カード",
   "cards.claimEverything": "すべて受け取る",
   "cards.claimBatchSubmitted": "{count} 枚分の受取を 1 リクエストにまとめて送信しました。",
