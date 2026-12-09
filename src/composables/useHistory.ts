@@ -3,7 +3,7 @@ import type { Address } from "viem";
 
 import { cardAbi, cardEventAbi, erc20Abi, vaultAbi, vaultEventAbi } from "../abi";
 import { CARD_ADDRESS, VAULTS } from "../config";
-import { publicClient, withTimeout } from "../lib/clients";
+import { archiveClient as publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../lib/format";
 
