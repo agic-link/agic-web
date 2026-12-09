@@ -61,7 +61,7 @@ export const zhHant: Record<string, string> = {
   "position.walletBalance": "錢包餘額",
   "position.ethBalance": "ETH 餘額",
   "position.tokenBalance": "{symbol} 餘額",
-  "position.wrapHint": "錢包裡的 WETH 不夠，提交時會先用 ETH 自動 wrap 差額。",
+  "actions.wrapHint": "錢包裡的 WETH 不夠，提交時會先用 ETH 自動 wrap 差額。",
   "position.connectHint": "連接錢包後顯示持倉",
   "actions.title": "存入 / 取出",
   "actions.amount": "數量（{symbol}）",

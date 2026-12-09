@@ -61,7 +61,7 @@ export const ko: Record<string, string> = {
   "position.walletBalance": "지갑 잔액",
   "position.ethBalance": "ETH 잔액",
   "position.tokenBalance": "{symbol} 잔액",
-  "position.wrapHint": "지갑의 WETH가 부족합니다. 전송 시 부족분을 ETH에서 자동으로 wrap합니다.",
+  "actions.wrapHint": "지갑의 WETH가 부족합니다. 전송 시 부족분을 ETH에서 자동으로 wrap합니다.",
   "position.connectHint": "지갑을 연결하면 표시됩니다",
   "actions.title": "예치 / 출금",
   "actions.amount": "수량({symbol})",

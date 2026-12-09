@@ -1,5 +1,5 @@
 import { computed, ref } from "vue";
-import { createWalletClient, custom, type Address, type EIP1193Provider } from "viem";
+import { createWalletClient, custom, getAddress, type Address, type EIP1193Provider } from "viem";
 
 import { CHAIN, CHAIN_ID } from "../config";
 import { useI18n } from "../i18n";
@@ -20,6 +20,19 @@ let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 function injected(): EIP1193Provider | undefined {
   return (globalThis as { ethereum?: EIP1193Provider }).ethereum;
+}
+
+/**
+ * 钱包返回的地址大小写不一定合规，viem 会做 EIP-55 校验并直接报
+ * "Address ... is invalid"，所以一律转小写再算 checksum。
+ */
+function normalize(address?: string): Address | undefined {
+  if (!address) return undefined;
+  try {
+    return getAddress(address.toLowerCase());
+  } catch {
+    return undefined;
+  }
 }
 
 const chainIdHex = `0x${CHAIN_ID.toString(16)}`;
@@ -67,7 +80,7 @@ export function useWallet() {
         eth.request({ method: "eth_accounts" }),
         eth.request({ method: "eth_chainId" }),
       ])) as [Address[], string];
-      account.value = accounts[0];
+      account.value = normalize(accounts[0]);
       chainId.value = Number(id);
       await refreshBalance();
     } catch (cause) {
@@ -122,7 +135,7 @@ export function useWallet() {
     error.value = "";
     try {
       const accounts = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
-      account.value = accounts[0];
+      account.value = normalize(accounts[0]);
       localStorage.removeItem(DISCONNECT_KEY);
       await refresh();
       if (chainId.value !== CHAIN_ID) await switchToBase();
@@ -162,7 +175,7 @@ export function useWallet() {
     if (!eth?.on || bound) return;
     bound = true;
     eth.on?.("accountsChanged", (accounts: unknown) => {
-      account.value = (accounts as Address[])[0];
+      account.value = normalize((accounts as string[])[0]);
       void refreshBalance();
     });
     eth.on?.("chainChanged", (id: unknown) => {

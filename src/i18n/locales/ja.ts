@@ -61,7 +61,7 @@ export const ja: Record<string, string> = {
   "position.walletBalance": "ウォレット残高",
   "position.ethBalance": "ETH 残高",
   "position.tokenBalance": "{symbol} 残高",
-  "position.wrapHint": "WETH が不足しています。送信時に ETH から差额を自動でラップします。",
+  "actions.wrapHint": "WETH が不足しています。送信時に ETH から差额を自動でラップします。",
   "position.connectHint": "ウォレットを接続すると表示されます",
   "actions.title": "預け入れ / 引き出し",
   "actions.amount": "数量（{symbol}）",

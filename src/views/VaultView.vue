@@ -98,8 +98,8 @@
         <button class="link" @click="setMax">
           {{ mode === "deposit" ? t("actions.maxDeposit") : t("actions.maxWithdraw") }}
         </button>
-        · {{ mode === "deposit" ? availableLabel : redeemableLabel }}
       </p>
+      <p v-if="mode === 'deposit' && needsWrap" class="hint">{{ t("actions.wrapHint") }}</p>
       <p v-if="!isConnected" class="hint">{{ t("actions.connectFirst") }}</p>
       <p v-if="txHash" class="ok">
         {{ t("actions.submitted") }}
@@ -206,13 +206,8 @@ const walletSpendable = computed(() =>
 
 const depositCap = computed(() => (maxDeposit.value < walletSpendable.value ? maxDeposit.value : walletSpendable.value));
 
-const availableLabel = computed(
-  () => `${t("actions.available")}: ${formatAmount(depositCap.value, decimals.value)} ${symbol.value || ""}`,
-);
-
-const redeemableLabel = computed(
-  () => `${t("actions.available")}: ${formatAmount(maxWithdraw.value, decimals.value)} ${symbol.value || ""}`,
-);
+/** 存入金额超过钱包里现成的 WETH：会先用 ETH wrap 差额，界面上提示一句 */
+const needsWrap = computed(() => isWeth.value && amountValue.value > assetBalance.value);
 
 const unrealized = computed(() => (totalAssets.value > accounted.value ? totalAssets.value - accounted.value : 0n));
 
