@@ -15,6 +15,8 @@ export const vaultAbi = parseAbi([
   "function previewRedeem(uint256 shares) view returns (uint256)",
   "function convertToAssets(uint256 shares) view returns (uint256)",
   "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "function depositEth(uint256 assets, address receiver) payable returns (uint256)",
+  "function multicall(bytes[] data) payable returns (bytes[] results)",
   "function withdraw(uint256 assets, address receiver, address owner) returns (uint256)",
   "function redeem(uint256 shares, address receiver, address owner) returns (uint256)",
   "function depositsPaused() view returns (bool)",
@@ -91,7 +93,8 @@ export const cardAbi = parseAbi([
   "function tokenURI(uint256 tokenId) view returns (string)",
   "function tierImage(uint8 tierId) view returns (string)",
   "function tierOf(uint256 tokenId) view returns (uint8)",
-  "function mint(uint8 tierId) returns (uint256)",
+  "function mint(uint8 tierId) payable returns (uint256)",
+  "function multicall(bytes[] data) payable returns (bytes[] results)",
   "function claim(uint256 tokenId, address token) returns (uint256)",
   "function claimAll(uint256 tokenId) returns (uint256)",
   "function claimAllTokens(uint256[] tokenIds) returns (uint256)",
@@ -113,18 +116,9 @@ export const cardEventAbi = parseAbi([
   "event Claimed(address indexed owner, uint256 indexed tokenId, address indexed token, uint256 amount)",
 ]);
 
-/** WETH：ETH ↔ WETH 包装，存 WETH 金库时用原生 ETH 补齐差额 */
+/** WETH：ETH ↔ WETH 包装（金库已自带 depositEth，这里只用于纯包装场景） */
 export const wethAbi = parseAbi([
   "function deposit() payable",
   "function withdraw(uint256 wad)",
   "function balanceOf(address owner) view returns (uint256)",
-]);
-
-/** AgicZap：把「ETH→WETH + 授权 + 存入/买卡」压成一笔；multicall 可任意组合本合约的函数 */
-export const zapAbi = parseAbi([
-  "function depositTo(address vault, uint256 assets, address receiver) payable returns (uint256 shares)",
-  "function mintCard(address card, uint8 tierId, address receiver) payable returns (uint256 tokenId)",
-  "function wrapEth(uint256 amount) payable",
-  "function multicall(bytes[] data) payable returns (bytes[] results)",
-  "function weth() view returns (address)",
 ]);

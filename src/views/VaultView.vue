@@ -141,8 +141,8 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { isAddress, maxUint256, parseUnits, type Address } from "viem";
 
-import { erc20Abi, vaultAbi, zapAbi } from "../abi";
-import { vaultLabel, vaultOptions, CHAIN, ZAP } from "../config";
+import { erc20Abi, vaultAbi } from "../abi";
+import { vaultLabel, vaultOptions, CHAIN } from "../config";
 import { useVaultData } from "../composables/useVaultData";import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
 import { publicClient } from "../lib/clients";
@@ -338,11 +338,10 @@ async function deposit(): Promise<void> {
   busy.value = true;
   error.value = "";
   try {
-    if (!ZAP) throw new Error(t("actions.zapMissing"));
     const value = amountValue.value;
 
-    // 钱包里的 WETH 先用，不够的部分用原生 ETH：zap 会 wrap msg.value 后再拉差额，
-    // 所以「一部分 WETH + 一部分 ETH」也是一笔交易（不再是 wrap / approve / deposit 三弹窗）。
+    // 钱包里的 WETH 先用，不够的部分用原生 ETH：金库自带 depositEth，
+    // msg.value 先 wrap、差额再从钱包拉 —— 所以「一部分 WETH + 一部分 ETH」也是一笔交易。
     const ethPortion = isWeth.value && value > assetBalance.value ? value - assetBalance.value : 0n;
     if (ethPortion > spendableEth.value) throw new Error(t("actions.insufficientEth"));
     const tokenPortion = value - ethPortion;
@@ -353,7 +352,7 @@ async function deposit(): Promise<void> {
         address: underlying,
         abi: erc20Abi,
         functionName: "allowance",
-        args: [user, ZAP],
+        args: [user, vault],
       });
       if (allowance < tokenPortion) {
         const approveHash = await walletClient().writeContract({
@@ -362,21 +361,32 @@ async function deposit(): Promise<void> {
           address: underlying,
           abi: erc20Abi,
           functionName: "approve",
-          args: [ZAP, maxUint256],
+          args: [vault, maxUint256],
         });
         await waitConfirmed(approveHash);
       }
     }
 
-    const hash = await walletClient().writeContract({
-      account: user,
-      chain: CHAIN,
-      address: ZAP,
-      abi: zapAbi,
-      functionName: "depositTo",
-      args: [vault, value, user],
-      value: ethPortion,
-    });
+    const client = walletClient();
+    const hash =
+      ethPortion > 0n
+        ? await client.writeContract({
+            account: user,
+            chain: CHAIN,
+            address: vault,
+            abi: vaultAbi,
+            functionName: "depositEth",
+            args: [value, user],
+            value: ethPortion,
+          })
+        : await client.writeContract({
+            account: user,
+            chain: CHAIN,
+            address: vault,
+            abi: vaultAbi,
+            functionName: "deposit",
+            args: [value, user],
+          });
     await waitConfirmed(hash);
     amount.value = "";
     await refreshAll();

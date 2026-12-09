@@ -205,8 +205,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { type Address, maxUint256 } from "viem";
 
-import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi, zapAbi } from "../abi";
-import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN, ZAP } from "../config";
+import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi } from "../abi";
+import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
 import { planApyOf } from "../config/pools";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
@@ -823,10 +823,10 @@ async function mint(tierId: number): Promise<void> {
   notice.value = "";
   busyLabel.value = "";
   try {
-    if (!ZAP) throw new Error(t("cards.zapMissing"));
+    if (!CARD_ADDRESS) throw new Error(t("cards.notConfigured"));
 
-    // 钱包里的 WETH 先用，不足的部分用原生 ETH：zap 会 wrap msg.value 后再拉差额，
-    // 所以 wrap / approve / mint 三个动作能压成一笔交易。
+    // 卡合约自带 payable mint：msg.value 先 wrap、差额再从钱包拉 WETH，
+    // 所以 wrap / approve / mint 最多两笔（全用 ETH 时一笔，且不需要授权）。
     const ethPortion = tier.price > payBalance.value ? tier.price - payBalance.value : 0n;
     if (ethPortion > spendableEth.value) throw new Error(t("actions.insufficientEth"));
     const tokenPortion = tier.price - ethPortion;
@@ -836,7 +836,7 @@ async function mint(tierId: number): Promise<void> {
         address: paymentToken.value,
         abi: erc20Abi,
         functionName: "allowance",
-        args: [account.value, ZAP],
+        args: [account.value, CARD_ADDRESS],
       });
       if (allowance.value < tokenPortion) {
         busyLabel.value = t("cards.approving");
@@ -846,7 +846,7 @@ async function mint(tierId: number): Promise<void> {
           address: paymentToken.value,
           abi: erc20Abi,
           functionName: "approve",
-          args: [ZAP, maxUint256],
+          args: [CARD_ADDRESS, maxUint256],
         });
         await publicClient.waitForTransactionReceipt({ hash: approveHash });
         allowance.value = maxUint256;
@@ -859,11 +859,11 @@ async function mint(tierId: number): Promise<void> {
     const hash = await walletClient().writeContract({
       account: account.value,
       chain: CHAIN,
-      address: ZAP,
-      abi: zapAbi,
-      functionName: "mintCard",
-      args: [CARD_ADDRESS, tierId, account.value],
-      value: ethPortion,
+      address: CARD_ADDRESS,
+      abi: cardAbi,
+      functionName: "mint",
+      args: [tierId],
+      ...(ethPortion > 0n ? { value: ethPortion } : {}),
     });
     await publicClient.waitForTransactionReceipt({ hash });
     await load();
@@ -880,7 +880,7 @@ async function mint(tierId: number): Promise<void> {
 async function loadAllowance(): Promise<void> {
   const owner = account.value;
   const token = paymentToken.value;
-  if (!owner || !token || !ZAP) {
+  if (!owner || !token || !CARD_ADDRESS) {
     allowance.value = null;
     return;
   }
@@ -889,7 +889,7 @@ async function loadAllowance(): Promise<void> {
       address: token,
       abi: erc20Abi,
       functionName: "allowance",
-      args: [owner, ZAP],
+      args: [owner, CARD_ADDRESS],
     });
   } catch {
     allowance.value = null;

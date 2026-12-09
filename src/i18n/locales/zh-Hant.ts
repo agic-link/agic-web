@@ -77,7 +77,7 @@ export const zhHant: Record<string, string> = {
   "actions.available": "可用",
   "actions.confirmTimeout": "交易 90 秒未確認。如果錢包連的是真實 Base，這筆交易不會出現在本站的 fork 上——請把錢包網路指向本站 RPC。",
   "actions.insufficientEth": "ETH 不夠補差額（需要留一點付 gas）",
-  "actions.zapMissing": "未設定代付合約地址（VITE_ZAP），無法一筆完成交易",
+
   "alloc.title": "資金分布",
   "alloc.pool": "池",
   "alloc.amount": "金額",
@@ -115,7 +115,6 @@ export const zhHant: Record<string, string> = {
   "cards.approveAndMint": "授權並鑄造",
   "cards.soldOut": "已售罄",
   "cards.insufficient": "餘額不足",
-  "cards.zapMissing": "未設定代付合約地址（VITE_ZAP）",
   "cards.wrapping": "正在 wrap…",
   "cards.myCards": "我的卡片",
   "cards.claimEverything": "全部領取",
