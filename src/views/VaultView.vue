@@ -96,20 +96,18 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in visibleSources" :key="row.address">
-              <td class="mono">{{ sourceLabel(row.address) }}</td>
+            <tr v-for="row in planRows" :key="row.label">
+              <td class="mono">{{ row.label }}</td>
               <td>{{ formatAmount(row.current, decimals) }}</td>
-              <td :class="{ hint: row.apy === null }">
-                {{ row.apy === null ? (row.apyPending ? t("apy.sampling") : "—") : formatApy(row.apy) }}
-              </td>
+              <td>{{ formatApy(row.apyBps / 10_000) }}</td>
               <td>{{ percentOf(row.current, totalAssets) }}</td>
-              <td>{{ formatAmount(row.maxWithdraw, decimals) }}</td>
+              <td>{{ row.live ? (row.depositRoom === 0n ? t("alloc.poolFull") : t("alloc.normal")) : t("alloc.notLive") }}</td>
               <td>{{ row.exitOnly ? t("alloc.exitOnly") : t("alloc.normal") }}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-if="visibleSources.length === 0" class="hint">{{ t("alloc.noActive") }}</p>
+      <p v-if="planRows.length === 0" class="hint">{{ t("alloc.noActive") }}</p>
     </div>
   </section>
 </template>
@@ -120,9 +118,8 @@ import { isAddress, parseUnits, type Address } from "viem";
 import { base } from "viem/chains";
 
 import { erc20Abi, vaultAbi } from "../abi";
-import { vaultLabel, sourceLabel, vaultOptions } from "../config";
-import { useVaultData } from "../composables/useVaultData";
-import { useWallet } from "../composables/useWallet";
+import { vaultLabel, vaultOptions } from "../config";
+import { useVaultData } from "../composables/useVaultData";import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
 import { publicClient } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
@@ -139,7 +136,7 @@ const {
   totalAssets,
   accounted,
   depositsPaused,
-  sources,
+  planRows,
   blendedApy,
   loading,
   error: loadError,
@@ -149,8 +146,7 @@ const {
 const { account, isConnected, walletClient } = useWallet();
 const { t } = useI18n();
 
-/** 与风险页一致：只列有仓位的池子 */
-const visibleSources = computed(() => sources.value.filter((row) => row.current > 0n));
+/** 资金分布表用的是固定计划表，与有没有存款无关 */
 
 const userAssets = ref(0n);
 const walletBalance = ref(0n);

@@ -2,7 +2,8 @@ import { computed, ref, type Ref } from "vue";
 import { parseAbi, type Address } from "viem";
 
 import { erc20Abi, registryAbi, vaultAbi, yieldSourceAbi } from "../abi";
-import { sourceApyBps } from "../config";
+import { sourceApyBps, sourceLabel, vaultKey } from "../config";
+import { poolPlan, type PoolPlanEntry } from "../config/pools";
 import { readSourceApy, type ApyKind } from "../lib/apy";
 import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
@@ -22,8 +23,19 @@ export interface SourceRow {
   depositRoom: bigint | null;
 }
 
-const CAP_PROBE_ABI = parseAbi([
-  "function comet() view returns (address)",
+/** 计划表里的一行：评估值 + 链上实情（live=false 表示这个池子还没接上链） */
+export interface PlanRow {
+  label: string;
+  apyBps: number;
+  riskBps: number;
+  collateral: string;
+  current: bigint;
+  exitOnly: boolean;
+  depositRoom: bigint | null;
+  live: boolean;
+}
+
+const CAP_PROBE_ABI = parseAbi([  "function comet() view returns (address)",
   "function target() view returns (address)",
   "function pool() view returns (address)",
   "function cToken() view returns (address)",
@@ -80,8 +92,7 @@ export async function probeDepositRoom(adapter: Address): Promise<bigint | null>
   }
 }
 
-export interface VaultDataOptions {
-  /**
+export interface VaultDataOptions {  /**
    * 链上看不出收益的金库（如 wstETH 只靠汇率升值）用它展示年化（bps）。
    * 传入后直接覆盖按池子加权的计算。
    */
@@ -100,23 +111,57 @@ export function useVaultData(vault: Ref<Address | undefined>, options: VaultData
   const loading = ref(false);
   const error = ref("");
 
+  /** 固定池子计划表 × 链上实际状态：没存款时 current 全 0，但行照样展示 */
+  const planRows = computed<PlanRow[]>(() => {
+    const entries = poolPlan(vaultKey(vault.value));
+    if (entries.length === 0) return [];
+    const byLabel = new Map<string, SourceRow>();
+    for (const row of sources.value) byLabel.set(sourceLabel(row.address), row);
+    return entries.map((entry: PoolPlanEntry) => {
+      const live = byLabel.get(entry.label);
+      return {
+        label: entry.label,
+        apyBps: entry.apyBps,
+        riskBps: entry.riskBps,
+        collateral: entry.collateral,
+        current: live?.current ?? 0n,
+        exitOnly: live?.exitOnly ?? false,
+        depositRoom: live?.depositRoom ?? null,
+        live: live !== undefined,
+      };
+    });
+  });
+
+  /** 评估组合年化：按风险权重加权。真正的加权只在有钱的时候算，空仓时用它兜底 */
+  const planApy = computed<number | null>(() => {
+    let weight = 0;
+    let sum = 0;
+    for (const row of planRows.value) {
+      weight += row.riskBps;
+      sum += (row.apyBps / 10_000) * row.riskBps;
+    }
+    return weight === 0 ? null : sum / weight;
+  });
+
   const blendedApy = computed<number | null>(() => {
     if (options.apyOverrideBps !== undefined) return options.apyOverrideBps / 10_000;
 
+    const rows = planRows.value;
+    if (rows.length === 0) return null;
+
+    // 分母用总资产，闲置部分按 0 收益计；权重取链上实情，APY 取计划表，保证和表里一致
     const total = totalAssets.value;
-    if (total === 0n) return null;
+    if (total === 0n) return planApy.value;
 
     let weighted = 0;
-    let known = 0n;
-    for (const row of sources.value) {
-      if (row.apy === null || row.current === 0n) continue;
-      weighted += row.apy * Number(row.current);
-      known += row.current;
+    let deployed = 0n;
+    for (const row of rows) {
+      if (row.current === 0n) continue;
+      weighted += (row.apyBps / 10_000) * Number(row.current);
+      deployed += row.current;
     }
 
-    if (known === 0n) return null;
-    // 分母用总资产，闲置资金按 0 收益计，避免只统计已部署部分而高估
-    return weighted / Number(total);
+    return deployed === 0n ? planApy.value : weighted / Number(total);
   });
 
   async function load(): Promise<void> {
@@ -215,7 +260,11 @@ export function useVaultData(vault: Ref<Address | undefined>, options: VaultData
     accounted,
     depositsPaused,
     sources,
-    /** 综合年化：按当前分配加权（闲置部分按 0 计），完全无 APY 时返回 null */
+    /** 固定的资金分配计划表（与有没有存款无关） */
+    planRows,
+    /** 按风险权重加权的评估年化 */
+    planApy,
+    /** 综合年化：有持仓时按实际分配加权（闲置按 0 计），空仓时回退到评估值 */
     blendedApy,
     loading,
     error,

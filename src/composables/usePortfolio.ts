@@ -1,7 +1,9 @@
 import { computed, ref } from "vue";
 import type { Address } from "viem";
 
-import { erc20Abi, vaultAbi, yieldSourceAbi } from "../abi";import { VAULTS } from "../config";
+import { erc20Abi, vaultAbi, yieldSourceAbi } from "../abi";
+import { sourceLabel, VAULTS } from "../config";
+import { poolPlan } from "../config/pools";
 import { readSourceApy } from "../lib/apy";
 import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
@@ -33,6 +35,20 @@ export interface AssetHolding {
   symbol: string;
   decimals: number;
   amount: bigint;
+}
+
+/**
+ * 评估组合年化：计划表里的池子按风险权重加权。
+ * 没有真实持仓时用它顶上——池子和配比是上线前就定好的，不该因为没存款就一片空白。
+ */
+function plannedApy(vaultKey: string): number | null {
+  let weight = 0;
+  let sum = 0;
+  for (const entry of poolPlan(vaultKey)) {
+    weight += entry.riskBps;
+    sum += (entry.apyBps / 10_000) * entry.riskBps;
+  }
+  return weight === 0 ? null : sum / weight;
 }
 
 /**
@@ -95,12 +111,16 @@ export function usePortfolio() {
       const userAssets = await readUserAssets(item.address, user, total, supply);
       if (run !== runId) return; // 已有更新的一轮，丢弃这次结果
 
+      // 权重用链上实情，APY 用计划表，和「池子」页保持一致
+      const planApyByLabel = new Map(poolPlan(item.key).map((entry) => [entry.label, entry.apyBps / 10_000]));
       let weighted = 0;
-      let known = 0n;
+      let deployed = 0n;
       for (const source of sources) {
-        if (source.apy === null || source.current === 0n) continue;
-        weighted += source.apy * Number(source.current);
-        known += source.current;
+        if (source.current === 0n) continue;
+        const apy = planApyByLabel.get(sourceLabel(source.address));
+        if (apy === undefined) continue;
+        weighted += apy * Number(source.current);
+        deployed += source.current;
       }
 
       vaults.value[index] = {
@@ -109,7 +129,7 @@ export function usePortfolio() {
         decimals,
         totalAssets: total,
         userAssets,
-        blendedApy: known > 0n && total > 0n ? weighted / Number(total) : null,
+        blendedApy: deployed > 0n && total > 0n ? weighted / Number(total) : plannedApy(item.key),
         sources,
         depositsPaused: paused,
         loading: false,

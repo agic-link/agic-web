@@ -31,6 +31,12 @@ export function vaultOptions(address?: string): { apyOverrideBps?: number } {
   return hit?.apyOverrideBps === undefined ? {} : { apyOverrideBps: hit.apyOverrideBps };
 }
 
+/** 金库 key（weth / usdc），用来查 config/pools.ts 里固定的池子计划表 */
+export function vaultKey(address?: string): string | undefined {
+  if (!address) return undefined;
+  return VAULTS.find((vault) => vault.address.toLowerCase() === address.toLowerCase())?.key;
+}
+
 export const CARD_ADDRESS: Address | undefined = envAddress(import.meta.env.VITE_CARD_AGIC);
 
 /**
