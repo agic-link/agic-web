@@ -1,5 +1,10 @@
 <template>
   <div class="shell">
+    <div v-if="IS_FORK" class="fork-banner" role="status">
+      <span class="fork-banner__tag">{{ t("fork.tag") }}</span>
+      <span class="fork-banner__text">{{ t("fork.text") }}</span>
+    </div>
+
     <header ref="topbarRef" class="topbar">
       <RouterLink to="/" class="brand">
         <AgicLogo :size="42" />
@@ -79,7 +84,7 @@
         <div class="footer__brand-col">
           <span class="footer__brand"><AgicLogo :size="24" /> AGIC</span>
           <p class="footer__blurb">{{ t("footer.blurb") }}</p>
-          <span class="footer__net"><span class="dot" aria-hidden="true" /> {{ t("footer.network") }}</span>
+          <span class="footer__net"><span class="dot" aria-hidden="true" /> {{ t(IS_FORK ? "footer.networkFork" : "footer.network") }}</span>
         </div>
 
         <nav class="footer__col" :aria-label="t('footer.product')">
@@ -123,7 +128,7 @@ import { useRoute } from "vue-router";
 import AgicLogo from "./components/AgicLogo.vue";
 import ConnectButton from "./components/ConnectButton.vue";
 import ThemeToggle from "./components/ThemeToggle.vue";
-import { CARD_ADDRESS, GITHUB_URL, VAULTS } from "./config";
+import { CARD_ADDRESS, GITHUB_URL, IS_FORK, VAULTS } from "./config";
 import { useTheme } from "./composables/useTheme";
 import { useWallet } from "./composables/useWallet";
 import { useI18n } from "./i18n";

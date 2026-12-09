@@ -33,6 +33,26 @@ export function vaultOptions(address?: string): { apyOverrideBps?: number } {
 
 export const CARD_ADDRESS: Address | undefined = envAddress(import.meta.env.VITE_CARD_AGIC);
 
+/**
+ * 链模式：fork 演示环境 还是 Base 主网。
+ * 默认从 RPC 地址推断 —— 指向 127.0.0.1 / localhost 就是 fork；也可用 `VITE_CHAIN_MODE=fork|mainnet` 强制指定。
+ * 注意 fork 的 chainId 也是 8453，所以只能靠这个开关区分，不能靠链 ID。
+ */
+const RPC_URL = import.meta.env.VITE_BASE_RPC_URL ?? "";
+const CHAIN_MODE_ENV = (import.meta.env.VITE_CHAIN_MODE ?? "").toLowerCase();
+
+export type ChainMode = "fork" | "mainnet";
+
+export const CHAIN_MODE: ChainMode =
+  CHAIN_MODE_ENV === "fork" || CHAIN_MODE_ENV === "mainnet"
+    ? (CHAIN_MODE_ENV as ChainMode)
+    : /^(https?:\/\/)?(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])([:/]|$)/i.test(RPC_URL)
+      ? "fork"
+      : "mainnet";
+
+/** 页面上的黄色提示条、页脚网络标签都看这个开关 */
+export const IS_FORK = CHAIN_MODE === "fork";
+
 /** 组织地址：页脚 GitHub 入口，换组织改 .env 的 VITE_GITHUB_ORG 即可 */
 export const GITHUB_ORG = (import.meta.env.VITE_GITHUB_ORG || "agic-link").replace(/^@|\/$/g, "");
 
