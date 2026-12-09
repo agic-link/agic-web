@@ -33,6 +33,7 @@ const lines = [
   `VITE_VAULT_USDC=${d.usdcVault}`,
   `VITE_CARD_AGIC=${d.dividendCard}`,
   `VITE_FEE_ROUTER=${d.feeRouter}`,
+  ...(d.blockNumber ? [`VITE_HISTORY_FROM_BLOCK=${d.blockNumber}`] : []),
   "",
 ];
 
@@ -41,3 +42,6 @@ writeFileSync(envLocal, lines.join("\n"));
 console.log(`已写入 ${envLocal}`);
 for (const line of lines.slice(2, -1)) console.log("  " + line);
 console.log("记得重启 vite（env 只在启动时读取）");
+if (!d.blockNumber) {
+  console.log("提示：清单里没有 blockNumber，VITE_HISTORY_FROM_BLOCK 需要手动维护");
+}
