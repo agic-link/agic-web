@@ -57,9 +57,7 @@
     </div>
 
     <div class="panel">
-      <h2>{{ t("actions.title") }}</h2>
-
-      <!-- 存入 / 取出 是两个独立动作，用标签页切换，共用下面这一组控件 -->
+      <!-- 标题就是下面这两个标签，不再单独写 h2，否则上下两行字重复 -->
       <div class="seg" role="tablist">
         <button
           class="seg__item"
@@ -98,8 +96,9 @@
         <button class="link" @click="setMax">
           {{ mode === "deposit" ? t("actions.maxDeposit") : t("actions.maxWithdraw") }}
         </button>
+        · {{ mode === "deposit" ? availableLabel : redeemableLabel }}
       </p>
-      <p v-if="mode === 'deposit' && needsWrap" class="hint">{{ t("actions.wrapHint") }}</p>
+      <p v-if="mode === 'deposit' && isWeth" class="hint">{{ t("actions.wrapHint") }}</p>
       <p v-if="!isConnected" class="hint">{{ t("actions.connectFirst") }}</p>
       <p v-if="txHash" class="ok">
         {{ t("actions.submitted") }}
@@ -206,8 +205,14 @@ const walletSpendable = computed(() =>
 
 const depositCap = computed(() => (maxDeposit.value < walletSpendable.value ? maxDeposit.value : walletSpendable.value));
 
-/** 存入金额超过钱包里现成的 WETH：会先用 ETH wrap 差额，界面上提示一句 */
-const needsWrap = computed(() => isWeth.value && amountValue.value > assetBalance.value);
+/** 存入侧可用上限（含可 wrap 的 ETH），取出侧是当前可赎回额度 */
+const availableLabel = computed(
+  () => `${t("actions.available")}: ${formatAmount(depositCap.value, decimals.value)} ${symbol.value || ""}`,
+);
+
+const redeemableLabel = computed(
+  () => `${t("actions.available")}: ${formatAmount(maxWithdraw.value, decimals.value)} ${symbol.value || ""}`,
+);
 
 const unrealized = computed(() => (totalAssets.value > accounted.value ? totalAssets.value - accounted.value : 0n));
 
