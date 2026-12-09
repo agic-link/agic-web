@@ -2,11 +2,10 @@ import { computed, ref } from "vue";
 import type { Address } from "viem";
 
 import { erc20Abi, vaultAbi, yieldSourceAbi } from "../abi";
-import { sourceLabel, VAULTS } from "../config";
+import { sourceApyBps, sourceLabel, VAULTS } from "../config";
 import { poolPlan } from "../config/pools";
-import { readSourceApy } from "../lib/apy";
-import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
+import { addrAt, at, batchRead, bigAt, boolAt } from "../lib/multicall";
 import { useWallet } from "./useWallet";
 
 export interface PortfolioSource {
@@ -82,38 +81,47 @@ export function usePortfolio() {
     if (!item) return;
 
     try {
-      const [asset, total, paused, sourceList] = await withTimeout(
-        Promise.all([
-          publicClient.readContract({ address: item.address, abi: vaultAbi, functionName: "asset" }),
-          publicClient.readContract({ address: item.address, abi: vaultAbi, functionName: "totalAssets" }),
-          publicClient.readContract({ address: item.address, abi: vaultAbi, functionName: "depositsPaused" }),
-          publicClient.readContract({ address: item.address, abi: vaultAbi, functionName: "sources" }),
-        ]),
-      );
+      const vault = item.address;
 
-      const [symbol, decimals, supply] = await Promise.all([
-        publicClient.readContract({ address: asset, abi: erc20Abi, functionName: "symbol" }),
-        publicClient.readContract({ address: asset, abi: erc20Abi, functionName: "decimals" }),
-        publicClient.readContract({ address: item.address, abi: vaultAbi, functionName: "totalSupply" }),
+      // 第一轮：金库自身的 5 个字段，合成一次 RPC
+      const head = await batchRead([
+        { address: vault, abi: vaultAbi, functionName: "asset" },
+        { address: vault, abi: vaultAbi, functionName: "totalAssets" },
+        { address: vault, abi: vaultAbi, functionName: "depositsPaused" },
+        { address: vault, abi: vaultAbi, functionName: "sources" },
+        { address: vault, abi: vaultAbi, functionName: "totalSupply" },
       ]);
 
-      // 页面统一用计划表的评估 APY；链上采样只在计划表里没有这个池子时兜底
+      const asset = addrAt(head, 0);
+      if (!asset) throw new Error("读取 asset() 失败");
+      const total = bigAt(head, 1);
+      const paused = boolAt(head, 2);
+      const sourceList = at<Address[]>(head, 3) ?? [];
+      const supply = bigAt(head, 4);
+
+      // 第二轮：资产符号/精度 + 每个收益源的规模 + 我的份额，同样一次 RPC
+      const tail = await batchRead([
+        { address: asset, abi: erc20Abi, functionName: "symbol" },
+        { address: asset, abi: erc20Abi, functionName: "decimals" },
+        ...sourceList.map((source) => ({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" })),
+        ...(user ? [{ address: vault, abi: vaultAbi, functionName: "balanceOf" as const, args: [user] }] : []),
+      ]);
+
+      const symbol = at<string>(tail, 0) ?? "";
+      const decimals = at<number>(tail, 1) ?? 18;
+
+      // 年化直接取计划表口径（和「池子」页一致），不再为每个收益源额外采样利率
       const planApyByLabel = new Map(poolPlan(item.key).map((entry) => [entry.label, entry.apyBps / 10_000]));
-      const sources = (
-        await Promise.all(
-          sourceList.map(async (source) => {
-            const [current, apy] = await Promise.all([
-              publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" }),
-              readSourceApy(source).catch(() => ({ apy: null })),
-            ]);
-            const planned = planApyByLabel.get(sourceLabel(source));
-            return { address: source, current, apy: planned ?? apy.apy };
-          }),
-        )
-      );
+      const sources: PortfolioSource[] = sourceList.map((source, i) => ({
+        address: source,
+        current: bigAt(tail, 2 + i),
+        apy: sourceApyBps(source) ?? planApyByLabel.get(sourceLabel(source)) ?? null,
+      }));
 
       // 仓位：只读 share 余额，再按 totalAssets/totalSupply 换算，避免再拉一次重的 convertToAssets
-      const userAssets = await readUserAssets(item.address, user, total, supply);
+      const shares = user ? bigAt(tail, 2 + sourceList.length) : 0n;
+      const userAssets = shares === 0n || supply === 0n ? 0n : (shares * total) / supply;
+
       if (run !== runId) return; // 已有更新的一轮，丢弃这次结果
 
       // 权重用链上实情，APY 已按计划表回填，和「池子」页保持一致
@@ -143,43 +151,14 @@ export function usePortfolio() {
     }
   }
 
-  async function readUserAssets(
-    vault: Address,
-    user: Address | undefined,
-    totalAssets: bigint,
-    totalSupply: bigint,
-  ): Promise<bigint> {
-    if (!user) return 0n;
-    if (totalSupply === 0n) return 0n;
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const shares = await publicClient.readContract({
-          address: vault,
-          abi: vaultAbi,
-          functionName: "balanceOf",
-          args: [user],
-        });
-        if (shares === 0n) return 0n;
-        return (shares * totalAssets) / totalSupply;
-      } catch {
-        if (attempt === 1) return 0n;
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-    }
-    return 0n;
-  }
-
   async function load(): Promise<void> {
     loading.value = true;
     error.value = "";
     const run = ++runId;
     const user = account.value;
     try {
-      // 串行加载：每个 vault 已经会产生十几个请求，并行容易把公共 RPC 打满
-      for (let index = 0; index < vaults.value.length; index += 1) {
-        await loadOne(index, user, run);
-      }
+      // 两个金库并行：每个只剩 2 次 RPC，不会再把公共节点打满
+      await Promise.all(vaults.value.map((_, index) => loadOne(index, user, run)));
     } catch (cause) {
       if (run === runId) error.value = errorMessage(cause);
     } finally {

@@ -78,6 +78,10 @@ export const CHAIN: Chain = {
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: [CHAIN_RPC_URL] } },
   blockExplorers: { default: { name: "BaseScan", url: "https://basescan.org" } },
+  // Base（以及它的 fork）上 Multicall3 是同一个地址；viem 的 multicall() 靠它把多次读合成一笔
+  contracts: {
+    multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" },
+  },
 };
 
 /** 组织地址：页脚 GitHub 入口，换组织改 .env 的 VITE_GITHUB_ORG 即可 */

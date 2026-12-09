@@ -4,9 +4,9 @@ import { parseAbi, type Address } from "viem";
 import { erc20Abi, registryAbi, vaultAbi, yieldSourceAbi } from "../abi";
 import { sourceApyBps, sourceLabel, vaultKey } from "../config";
 import { poolPlan, type PoolPlanEntry } from "../config/pools";
-import { readSourceApy, type ApyKind } from "../lib/apy";
-import { publicClient, withTimeout } from "../lib/clients";
+import type { ApyKind } from "../lib/apy";
 import { errorMessage } from "../lib/errors";
+import { addrAt, at, batchRead, bigAt, boolAt } from "../lib/multicall";
 
 export interface SourceRow {
   address: Address;
@@ -50,46 +50,58 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 /**
  * 上游还能存多少。先找适配器暴露的上游地址，再读 Compound V3 的 supplyCap
  * 或 ERC-4626 的 maxDeposit；两边都读不到（例如 Aave）返回 null = 不做限制。
+ *
+ * 注意：这里全部走 multicall——候选 getter 不存在时让那一格失败就好，
+ * 不再一个接口一个接口地试（一个适配器原来要 6~7 个 RPC）。
  */
-export async function probeDepositRoom(adapter: Address): Promise<bigint | null> {
-  let upstream: Address | undefined;
-  for (const functionName of ["comet", "target", "pool", "cToken"] as const) {
-    try {
-      upstream = (await publicClient.readContract({
-        address: adapter,
-        abi: CAP_PROBE_ABI,
-        functionName,
-      })) as Address;
-      break;
-    } catch {
-      /* 不是这种适配器，继续试下一个 */
+async function probeDepositRooms(adapters: Address[]): Promise<(bigint | null)[]> {
+  if (adapters.length === 0) return [];
+
+  const probes = await batchRead(
+    adapters.flatMap((adapter) => [
+      { address: adapter, abi: CAP_PROBE_ABI, functionName: "comet" as const },
+      { address: adapter, abi: CAP_PROBE_ABI, functionName: "target" as const },
+      { address: adapter, abi: CAP_PROBE_ABI, functionName: "pool" as const },
+      { address: adapter, abi: CAP_PROBE_ABI, functionName: "cToken" as const },
+    ]),
+  );
+
+  const upstreams = adapters.map((_, i) => {
+    for (let k = 0; k < 4; k += 1) {
+      const value = addrAt(probes, i * 4 + k);
+      if (value && value.toLowerCase() !== ZERO) return value;
     }
-  }
-  if (!upstream || upstream.toLowerCase() === ZERO) return null;
-
-  // Compound V3：supplyCap 为 0 表示不设上限
-  try {
-    const [cap, total] = await Promise.all([
-      publicClient.readContract({ address: upstream, abi: CAP_PROBE_ABI, functionName: "supplyCap" }),
-      publicClient.readContract({ address: upstream, abi: CAP_PROBE_ABI, functionName: "totalSupply" }),
-    ]);
-    if (cap === 0n) return null;
-    return cap > total ? cap - total : 0n;
-  } catch {
-    /* 不是 Comet */
-  }
-
-  try {
-    const room = await publicClient.readContract({
-      address: upstream,
-      abi: CAP_PROBE_ABI,
-      functionName: "maxDeposit",
-      args: [adapter],
-    });
-    return room === UINT256_MAX ? null : room;
-  } catch {
     return null;
-  }
+  });
+
+  const rooms: (bigint | null)[] = adapters.map(() => null);
+  const targets = upstreams
+    .map((upstream, index) => ({ upstream, index }))
+    .filter((item): item is { upstream: Address; index: number } => item.upstream !== null);
+  if (targets.length === 0) return rooms;
+
+  const caps = await batchRead(
+    targets.flatMap(({ upstream, index }) => [
+      { address: upstream, abi: CAP_PROBE_ABI, functionName: "supplyCap" as const },
+      { address: upstream, abi: CAP_PROBE_ABI, functionName: "totalSupply" as const },
+      { address: upstream, abi: CAP_PROBE_ABI, functionName: "maxDeposit" as const, args: [adapters[index] as Address] },
+    ]),
+  );
+
+  targets.forEach(({ index }, slot) => {
+    const cap = at<bigint>(caps, slot * 3);
+    const allocated = at<bigint>(caps, slot * 3 + 1);
+    const room = at<bigint>(caps, slot * 3 + 2);
+
+    // Compound V3：supplyCap 为 0 表示不设上限
+    if (cap !== null && allocated !== null) {
+      rooms[index] = cap === 0n ? null : cap > allocated ? cap - allocated : 0n;
+      return;
+    }
+    if (room !== null) rooms[index] = room === UINT256_MAX ? null : room;
+  });
+
+  return rooms;
 }
 
 export interface VaultDataOptions {  /**
@@ -174,74 +186,68 @@ export function useVaultData(vault: Ref<Address | undefined>, options: VaultData
     loading.value = true;
     error.value = "";
     try {
-      const [assetAddress, total, accountedAssets, sourceList, registry, paused] = await withTimeout(
-        Promise.all([
-          publicClient.readContract({ address, abi: vaultAbi, functionName: "asset" }),
-          publicClient.readContract({ address, abi: vaultAbi, functionName: "totalAssets" }),
-          publicClient.readContract({ address, abi: vaultAbi, functionName: "accountedAssets" }),
-          publicClient.readContract({ address, abi: vaultAbi, functionName: "sources" }),
-          publicClient.readContract({ address, abi: vaultAbi, functionName: "registry" }),
-          publicClient.readContract({ address, abi: vaultAbi, functionName: "depositsPaused" }),
-        ]),
-      );
-
-      const [assetSymbol, assetDecimals, idleBalance] = await Promise.all([
-        publicClient.readContract({ address: assetAddress, abi: erc20Abi, functionName: "symbol" }),
-        publicClient.readContract({ address: assetAddress, abi: erc20Abi, functionName: "decimals" }),
-        publicClient.readContract({
-          address: assetAddress,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [address],
-        }),
+      // 第 1 轮：金库自身字段（6 个读 → 1 次 RPC）
+      const head = await batchRead([
+        { address, abi: vaultAbi, functionName: "asset" },
+        { address, abi: vaultAbi, functionName: "totalAssets" },
+        { address, abi: vaultAbi, functionName: "accountedAssets" },
+        { address, abi: vaultAbi, functionName: "sources" },
+        { address, abi: vaultAbi, functionName: "registry" },
+        { address, abi: vaultAbi, functionName: "depositsPaused" },
       ]);
 
-      const rows = (
-        await Promise.all(
-          sourceList.map(async (source) => {
-            const [current, maxWithdraw, cap, exitOnly, apy, depositRoom] = await Promise.all([
-              publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "totalAssets" }),
-              publicClient.readContract({ address: source, abi: yieldSourceAbi, functionName: "maxWithdraw" }),
-              publicClient.readContract({
-                address: registry,
-                abi: registryAbi,
-                functionName: "capOf",
-                args: [address, source],
-              }),
-              publicClient.readContract({
-                address: registry,
-                abi: registryAbi,
-                functionName: "isExitOnly",
-                args: [address, source],
-              }),
-              readSourceApy(source).catch(() => ({ kind: "unknown" as ApyKind, apy: null, pending: false })),
-              probeDepositRoom(source).catch(() => null),
-            ]);
-            return {
-              address: source,
-              current,
-              maxWithdraw,
-              cap,
-              exitOnly,
-              apyKind: apy.kind,
-              apy: apy.apy,
-              apyPending: apy.pending ?? false,
-              depositRoom,
-            };
-          }),
-        )
-      ).map((row) => {
-        // 本地配置的年化优先（链上量不出来的来源，如 wstETH）
-        const bps = sourceApyBps(row.address);
-        return bps === undefined ? row : { ...row, apy: bps / 10_000, apyPending: false };
+      const assetAddress = addrAt(head, 0);
+      if (!assetAddress) throw new Error("读取 asset() 失败");
+      const total = bigAt(head, 1);
+      const accountedAssets = bigAt(head, 2);
+      const sourceList = at<Address[]>(head, 3) ?? [];
+      const registry = addrAt(head, 4);
+      const paused = boolAt(head, 5);
+
+      // 第 2 轮：资产符号/精度/金库余额 + 每个收益源的（规模 / 可提 / 上限 / 仅退出）
+      const body = await batchRead([
+        { address: assetAddress, abi: erc20Abi, functionName: "symbol" },
+        { address: assetAddress, abi: erc20Abi, functionName: "decimals" },
+        { address: assetAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] },
+        ...sourceList.flatMap((source) => [
+          { address: source, abi: yieldSourceAbi, functionName: "totalAssets" as const },
+          { address: source, abi: yieldSourceAbi, functionName: "maxWithdraw" as const },
+          ...(registry
+            ? [
+                { address: registry, abi: registryAbi, functionName: "capOf" as const, args: [address, source] },
+                { address: registry, abi: registryAbi, functionName: "isExitOnly" as const, args: [address, source] },
+              ]
+            : []),
+        ]),
+      ]);
+
+      const stride = registry ? 4 : 2;
+      const rooms = await probeDepositRooms(sourceList).catch(() => sourceList.map(() => null));
+      const planApyByLabel = new Map(poolPlan(vaultKey(address)).map((entry) => [entry.label, entry.apyBps / 10_000]));
+
+      const rows: SourceRow[] = sourceList.map((source, index) => {
+        const base = 3 + index * stride;
+        // 本地配置的年化优先（链上量不出来的来源，如 wstETH），否则取计划表口径
+        const bps = sourceApyBps(source);
+        return {
+          address: source,
+          current: bigAt(body, base),
+          maxWithdraw: bigAt(body, base + 1),
+          cap: registry ? bigAt(body, base + 2) : 0n,
+          exitOnly: registry ? boolAt(body, base + 3) : false,
+          apyKind: "unknown" as ApyKind,
+          apy: bps !== undefined ? bps / 10_000 : planApyByLabel.get(sourceLabel(source)) ?? null,
+          apyPending: false,
+          depositRoom: rooms[index] ?? null,
+        };
       });
 
       asset.value = assetAddress;
-      symbol.value = assetSymbol;
-      decimals.value = assetDecimals;
+      symbol.value = at<string>(body, 0) ?? "";
+      decimals.value = at<number>(body, 1) ?? 18;
       totalAssets.value = total;
       accounted.value = accountedAssets;
-      idle.value = idleBalance;
+      idle.value = bigAt(body, 2);
       depositsPaused.value = paused;
       sources.value = rows;
     } catch (cause) {
