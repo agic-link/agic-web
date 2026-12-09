@@ -11,7 +11,6 @@
 
     <!-- 铸造/领取的反馈放在页面顶部，错误不会被挤到下面看不见 -->
     <p v-if="error" class="err">{{ error }}</p>
-    <p v-if="notice" class="notice">{{ notice }}</p>
 
     <div class="tiers">
       <article
@@ -267,7 +266,6 @@ const busyLabel = ref("");
 const busyTierId = ref<number | null>(null);
 const loading = ref(false);
 const error = ref("");
-const notice = ref("");
 
 const WETH = "0x4200000000000000000000000000000000000006" as Address;
 /** 留一点 ETH 付 gas，不然会把 gas 也 wrap 进去 */
@@ -826,7 +824,6 @@ async function mint(tierId: number): Promise<void> {
   busy.value = true;
   busyTierId.value = tierId;
   error.value = "";
-  notice.value = "";
   busyLabel.value = "";
   try {
     if (!CARD_ADDRESS) throw new Error(t("cards.notConfigured"));
@@ -904,7 +901,7 @@ async function loadAllowance(): Promise<void> {
 
 /**
  * 一键领取：合约里的 claimAllTokens 一次交易领完名下所有卡。
- * 只把链上已结算（pendingOf > 0）的卡放进去，否则会因为总额为 0 而 revert。
+ * 金额全部由合约算，前端只把卡号打包提交，不做任何预判。
  */
 async function claimEverything(): Promise<void> {
   const card = CARD_ADDRESS;
@@ -913,33 +910,12 @@ async function claimEverything(): Promise<void> {
 
   busy.value = true;
   error.value = "";
-  notice.value = "";
   try {
-    const settled: bigint[] = [];
-    for (const item of myCards.value) {
-      const amounts = await Promise.all(
-        rewards.value.map((reward) =>
-          publicClient.readContract({
-            address: card,
-            abi: cardAbi,
-            functionName: "pendingOf",
-            args: [item.tokenId, reward.address],
-          }),
-        ),
-      );
-      if (amounts.some((amount) => amount > 0n)) settled.push(item.tokenId);
-    }
-
-    if (settled.length === 0) {
-      notice.value = t("cards.claimNotSettled");
-      return;
-    }
-
     const { request } = await publicClient.simulateContract({
       address: card,
       abi: cardAbi,
       functionName: "claimAllTokens",
-      args: [settled],
+      args: [myCards.value.map((item) => item.tokenId)],
       account: owner,
       chain: CHAIN,
     });
@@ -959,26 +935,7 @@ async function claimAll(tokenId: bigint): Promise<void> {
   if (!isConnected.value || !walletClient() || !account.value || !CARD_ADDRESS) return;
   busy.value = true;
   error.value = "";
-  notice.value = "";
   try {
-    // 先看链上有没有已结算的部分：页面上还在跳的部分可能刚累计出来、尚未入账，
-    // 那种情况下发交易只会 revert，直接给提示更好。
-    const card = CARD_ADDRESS;
-    const settled = await Promise.all(
-      rewards.value.map((reward) =>
-        publicClient.readContract({
-          address: card,
-          abi: cardAbi,
-          functionName: "pendingOf",
-          args: [tokenId, reward.address],
-        }),
-      ),
-    );
-    if (!settled.some((amount) => amount > 0n)) {
-      notice.value = t("cards.claimNotSettled");
-      return;
-    }
-
     const { request } = await publicClient.simulateContract({
       address: CARD_ADDRESS,
       abi: cardAbi,
