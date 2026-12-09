@@ -1,9 +1,6 @@
 <template>
   <div class="shell">
-    <div v-if="IS_FORK" class="fork-banner" role="status">
-      <span class="fork-banner__tag">{{ t("fork.tag") }}</span>
-      <span class="fork-banner__text">{{ t("fork.text") }}</span>
-    </div>
+    <div v-if="IS_FORK" class="fork-banner" role="status">{{ t("fork.text") }}</div>
 
     <header ref="topbarRef" class="topbar">
       <RouterLink to="/" class="brand">
