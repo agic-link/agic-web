@@ -68,6 +68,8 @@ export function useHistory(account: Ref<Address | undefined>) {
   const records = ref<HistoryRecord[]>([]);
   const loading = ref(false);
   const error = ref("");
+  /** 链上「现在」（最新区块时间戳，秒）：相对时间的基准，不能用墙钟 */
+  const nowTs = ref(0);
 
   async function load(): Promise<void> {
     const user = account.value;
@@ -88,7 +90,9 @@ export function useHistory(account: Ref<Address | undefined>) {
   }
 
   async function loadInner(user: Address): Promise<void> {
-    const latest = await publicClient.getBlockNumber();
+    const latestBlock = await publicClient.getBlock({ blockTag: "latest" });
+    const latest = latestBlock.number;
+    nowTs.value = Number(latestBlock.timestamp);
     const configured = import.meta.env.VITE_HISTORY_FROM_BLOCK;
     const fromBlock = configured
       ? BigInt(configured)
@@ -301,5 +305,5 @@ export function useHistory(account: Ref<Address | undefined>) {
     records.value = top;
   }
 
-  return { records, loading, error, load };
+  return { records, loading, error, nowTs, load };
 }

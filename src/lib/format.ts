@@ -101,3 +101,19 @@ export const TIME_ZONE = (() => {
     return "UTC";
   }
 })();
+
+/**
+ * 相对时间：「刚刚 / 3 分钟前 / 2 小时前 / 5 天前」。
+ *
+ * 基准也必须是**链上时间**（区块时间戳），不能用本机时间：
+ * fork 链的区块时间与墙钟本来就不一致，拿墙钟减链上时间会出现「未来」。
+ */
+export function formatRelative(seconds: number, nowSeconds: number): string {
+  if (!seconds) return "—";
+  const delta = Math.max(0, nowSeconds - seconds);
+  if (delta < 45) return "刚刚";
+  if (delta < 3600) return `${Math.floor(delta / 60)} 分钟前`;
+  if (delta < 86400) return `${Math.floor(delta / 3600)} 小时前`;
+  if (delta < 86400 * 30) return `${Math.floor(delta / 86400)} 天前`;
+  return `${Math.floor(delta / (86400 * 30))} 个月前`;
+}

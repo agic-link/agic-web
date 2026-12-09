@@ -77,11 +77,11 @@ import { onMounted, watch } from "vue";
 import { useHistory, type HistoryRecord } from "../composables/useHistory";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
-import { formatAmount, formatTime, formatTimeFull, shortAddress } from "../lib/format";
+import { formatAmount, formatRelative, formatTime, formatTimeFull, shortAddress } from "../lib/format";
 
 const { account, isConnected } = useWallet();
 const { t, tag } = useI18n();
-const { records, loading, error, load } = useHistory(account);
+const { records, loading, error, nowTs, load } = useHistory(account);
 
 const configuredFrom = import.meta.env.VITE_HISTORY_FROM_BLOCK;
 
@@ -106,8 +106,8 @@ function kindLabel(record: HistoryRecord): string {
 }
 
 function time(timestamp: number): string {
-  // 按用户本地时区展示（formatTime 内部显式传 timeZone）
-  return formatTime(timestamp, tag.value);
+  // 相对「链上现在」；绝对时间放到 hover 里，按用户本地时区显示
+  return nowTs.value ? formatRelative(timestamp, nowTs.value) : formatTime(timestamp, tag.value);
 }
 
 function timeFull(timestamp: number): string {
