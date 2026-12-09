@@ -39,23 +39,42 @@ export const clockClient = createPublicClient({
 type Client = typeof siteClient;
 
 let walletReadClient: Client | null = null;
+/** 当前钱包读节点对应的 chainId（链变了要重建） */
+let walletReadChainId: number | undefined;
 
 /**
  * 钱包连上且链正确时，读请求改走钱包自己的节点（MetaMask/OKX 等自带 RPC）。
- * 上主网之后这一步能省掉大量本站 RPC 调用；链不对时不启用，
- * 否则会读到另一条链的数据。
+ * 上主网之后这一步能省掉大量本站 RPC 调用。
+ *
+ * 判定只看 chainId：`eth_chainId` 不需要账户授权，所以没点「连接钱包」也能生效；
+ * 只要它不等于本站的 CHAIN_ID 就禁用，否则会读到另一条链的数据。
  */
 export function setWalletReadProvider(provider?: EIP1193Provider, chainId?: number): void {
   if (!provider || chainId !== CHAIN_ID) {
     walletReadClient = null;
+    walletReadChainId = undefined;
     return;
   }
-  if (walletReadClient) return; // 同一个 provider 不重复创建
+  if (walletReadClient && walletReadChainId === chainId) return;
   walletReadClient = createPublicClient({
     chain: CHAIN,
     cacheTime: 0,
     transport: custom(provider, { retryCount: 0 }),
   }) as unknown as Client;
+  walletReadChainId = chainId;
+}
+
+/** 从钱包读 chainId（无需授权账户）并据此决定读节点，返回读到的 chainId */
+export async function syncReadProvider(provider: EIP1193Provider): Promise<number | undefined> {
+  try {
+    const hex = (await provider.request({ method: "eth_chainId" })) as string;
+    const id = Number(hex);
+    setWalletReadProvider(provider, id);
+    return id;
+  } catch {
+    setWalletReadProvider(undefined);
+    return undefined;
+  }
 }
 
 /** 当前读请求实际使用的节点是钱包还是本站 */

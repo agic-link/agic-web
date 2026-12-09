@@ -3,7 +3,7 @@ import { createWalletClient, custom, getAddress, type Address, type EIP1193Provi
 
 import { CHAIN, CHAIN_ID } from "../config";
 import { useI18n } from "../i18n";
-import { publicClient, setWalletReadProvider } from "../lib/clients";
+import { publicClient, setWalletReadProvider, syncReadProvider } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
 
 const DISCONNECT_KEY = "agic.wallet.disconnected";
@@ -67,6 +67,10 @@ export function useWallet() {
     if (!eth) return;
     bind();
 
+    // 读节点只比对 chainId（eth_chainId 不需要授权）——
+    // 所以还没点「连接钱包」时也能把读请求切到钱包节点
+    await syncReadProvider(eth);
+
     // 用户主动断开后，不再自动连回来
     if (localStorage.getItem(DISCONNECT_KEY) === "1") {
       account.value = undefined;
@@ -82,8 +86,6 @@ export function useWallet() {
       ])) as [Address[], string];
       account.value = normalize(accounts[0]);
       chainId.value = Number(id);
-      // 链对就把后续读请求切到钱包自己的节点（省本站 RPC）
-      setWalletReadProvider(eth, chainId.value);
       await refreshBalance();
     } catch (cause) {
       error.value = errorMessage(cause);
@@ -184,8 +186,7 @@ export function useWallet() {
       chainId.value = Number(id);
       setWalletReadProvider(eth, chainId.value);
       void refreshBalance();
-    });
-  }
+    });  }
 
   function walletClient() {
     const eth = injected();
