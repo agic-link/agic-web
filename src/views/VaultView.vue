@@ -139,11 +139,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { isAddress, parseUnits, type Address } from "viem";
+import { isAddress, maxUint256, parseUnits, type Address } from "viem";
 
-
-import { erc20Abi, vaultAbi, wethAbi } from "../abi";
-import { vaultLabel, vaultOptions, CHAIN } from "../config";
+import { erc20Abi, vaultAbi, zapAbi } from "../abi";
+import { vaultLabel, vaultOptions, CHAIN, ZAP } from "../config";
 import { useVaultData } from "../composables/useVaultData";import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
 import { publicClient } from "../lib/clients";
@@ -191,12 +190,12 @@ const WETH = "0x4200000000000000000000000000000000000006" as Address;
 /** 留一点 ETH 付 gas，不然 Max 会把 gas 也存进去 */
 const GAS_RESERVE = 500_000_000_000_000n; // 0.0005 ETH
 
-const isWeth = computed(() => symbol.value.toUpperCase().includes("WETH"));
+const isWeth = computed(() => symbol.value.toUpperCase().includes("WETH") || asset.value?.toLowerCase() === WETH.toLowerCase());
 
 /** 可动用的 ETH（扣除 gas 预留后） */
 const spendableEth = computed(() => (ethBalance.value > GAS_RESERVE ? ethBalance.value - GAS_RESERVE : 0n));
 
-/** 钱包侧真正能拿出来的上限：WETH 金库可以算上 ETH（会先 wrap） */
+/** 钱包侧真正能拿出来的上限：WETH 金库可以算上 ETH（zap 会一并 wrap） */
 const walletSpendable = computed(() =>
   isWeth.value ? assetBalance.value + spendableEth.value : assetBalance.value,
 );
@@ -339,49 +338,44 @@ async function deposit(): Promise<void> {
   busy.value = true;
   error.value = "";
   try {
+    if (!ZAP) throw new Error(t("actions.zapMissing"));
     const value = amountValue.value;
 
-    // 钱包里的 WETH 不够就用原生 ETH 补：WETH.deposit{value}
-    if (isWeth.value && assetBalance.value < value) {
-      const shortfall = value - assetBalance.value;
-      if (shortfall > spendableEth.value) throw new Error(t("actions.insufficientEth"));
-      const wrapHash = await walletClient().writeContract({
-        account: user,
-        chain: CHAIN,
-        address: WETH,
-        abi: wethAbi,
-        functionName: "deposit",
-        value: shortfall,
-      });
-      await waitConfirmed(wrapHash);
-    }
+    // 钱包里的 WETH 先用，不够的部分用原生 ETH：zap 会 wrap msg.value 后再拉差额，
+    // 所以「一部分 WETH + 一部分 ETH」也是一笔交易（不再是 wrap / approve / deposit 三弹窗）。
+    const ethPortion = isWeth.value && value > assetBalance.value ? value - assetBalance.value : 0n;
+    if (ethPortion > spendableEth.value) throw new Error(t("actions.insufficientEth"));
+    const tokenPortion = value - ethPortion;
 
-    const allowance = await publicClient.readContract({
-      address: underlying,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args: [user, vault],
-    });
-
-    if (allowance < value) {
-      const approveHash = await walletClient().writeContract({
-        account: user,
-        chain: CHAIN,
+    // 只有真要拉 ERC20 时才需要授权，且一次给满，下次存入就只剩一笔
+    if (tokenPortion > 0n) {
+      const allowance = await publicClient.readContract({
         address: underlying,
         abi: erc20Abi,
-        functionName: "approve",
-        args: [vault, value],
+        functionName: "allowance",
+        args: [user, ZAP],
       });
-      await waitConfirmed(approveHash);
+      if (allowance < tokenPortion) {
+        const approveHash = await walletClient().writeContract({
+          account: user,
+          chain: CHAIN,
+          address: underlying,
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [ZAP, maxUint256],
+        });
+        await waitConfirmed(approveHash);
+      }
     }
 
     const hash = await walletClient().writeContract({
       account: user,
       chain: CHAIN,
-      address: vault,
-      abi: vaultAbi,
-      functionName: "deposit",
-      args: [value, user],
+      address: ZAP,
+      abi: zapAbi,
+      functionName: "depositTo",
+      args: [vault, value, user],
+      value: ethPortion,
     });
     await waitConfirmed(hash);
     amount.value = "";

@@ -41,6 +41,12 @@ export function vaultKey(address?: string): string | undefined {
 export const CARD_ADDRESS: Address | undefined = envAddress(import.meta.env.VITE_CARD_AGIC);
 
 /**
+ * 代付入口（AgicZap）：ETH 与 WETH 混用都行，wrap + 授权 + 存入/买卡 一笔完成。
+ * 没配就退化成「多笔交易」的旧路径会复杂一倍，所以页面直接报错提示补配置。
+ */
+export const ZAP: Address | undefined = envAddress(import.meta.env.VITE_ZAP);
+
+/**
  * 链模式：fork 演示环境 还是 Base 主网。
  * 默认从 RPC 地址推断 —— 指向 127.0.0.1 / localhost 就是 fork；也可用 `VITE_CHAIN_MODE=fork|mainnet` 强制指定。
  * 注意 fork 的 chainId 也是 8453，所以只能靠这个开关区分，不能靠链 ID。

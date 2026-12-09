@@ -119,3 +119,10 @@ export const wethAbi = parseAbi([
   "function withdraw(uint256 wad)",
   "function balanceOf(address owner) view returns (uint256)",
 ]);
+
+/** AgicZap：把「ETH→WETH + 授权 + 存入/买卡」压成一笔 */
+export const zapAbi = parseAbi([
+  "function depositTo(address vault, uint256 assets, address receiver) payable returns (uint256 shares)",
+  "function mintCard(address card, uint8 tierId, address receiver) payable returns (uint256 tokenId)",
+  "function weth() view returns (address)",
+]);

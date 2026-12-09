@@ -57,7 +57,7 @@
                 ? t("cards.soldOut")
                 : !canAfford(tier)
                   ? t("cards.insufficient")
-                  : allowance !== null && allowance < tier.price
+                  : needsApproval(tier)
                     ? t("cards.approveAndMint")
                     : t("cards.mint")
           }}
@@ -203,11 +203,10 @@
 <script setup lang="ts">
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { type Address } from "viem";
+import { type Address, maxUint256 } from "viem";
 
-
-import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi, wethAbi } from "../abi";
-import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
+import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi, zapAbi } from "../abi";
+import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN, ZAP } from "../config";
 import { planApyOf } from "../config/pools";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
@@ -283,6 +282,15 @@ const spendableEth = computed(() => (ethBalance.value > GAS_RESERVE ? ethBalance
 function canAfford(tier: TierRow): boolean {
   if (!isConnected.value || !balancesReady.value) return true;
   return payBalance.value + (isWethPayment.value ? spendableEth.value : 0n) >= tier.price;
+}
+
+/** 这一档是否需要先授权给 zap（只有「用钱包里的 WETH 付款」时才需要） */
+function needsApproval(tier: TierRow): boolean {
+  if (!balancesReady.value) return false;
+  if (!isWethPayment.value) return allowance.value !== null && allowance.value < tier.price;
+  const tokenPortion = tier.price > payBalance.value ? tier.price - payBalance.value : 0n;
+  if (tokenPortion === 0n) return false;
+  return allowance.value !== null && allowance.value < tokenPortion;
 }
 
 /** 至少有一档需要先 wrap 才能买 */
@@ -815,22 +823,48 @@ async function mint(tierId: number): Promise<void> {
   notice.value = "";
   busyLabel.value = "";
   try {
-    // 卡合约用 safeTransferFrom 收钱，先确认授权；不足就补一笔 approve
-    await ensureAllowance(tier.price);
-    // 钱包里 WETH 不够就用原生 ETH 补（卡只收 WETH，用户往往只有 ETH）
-    await ensurePaymentBalance(tier.price);
+    if (!ZAP) throw new Error(t("cards.zapMissing"));
 
-    // 先模拟一遍：授权不足 / 已售罄这类问题会在这里直接报错，
-    // 不会把钱包当成「高 gas 的不可能交易」塞进队列堵住 nonce。
-    const { request } = await publicClient.simulateContract({
-      address: CARD_ADDRESS,
-      abi: cardAbi,
-      functionName: "mint",
-      args: [tierId],
+    // 钱包里的 WETH 先用，不足的部分用原生 ETH：zap 会 wrap msg.value 后再拉差额，
+    // 所以 wrap / approve / mint 三个动作能压成一笔交易。
+    const ethPortion = tier.price > payBalance.value ? tier.price - payBalance.value : 0n;
+    if (ethPortion > spendableEth.value) throw new Error(t("actions.insufficientEth"));
+    const tokenPortion = tier.price - ethPortion;
+
+    if (tokenPortion > 0n && paymentToken.value) {
+      allowance.value = await publicClient.readContract({
+        address: paymentToken.value,
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [account.value, ZAP],
+      });
+      if (allowance.value < tokenPortion) {
+        busyLabel.value = t("cards.approving");
+        const approveHash = await walletClient().writeContract({
+          account: account.value,
+          chain: CHAIN,
+          address: paymentToken.value,
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [ZAP, maxUint256],
+        });
+        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+        allowance.value = maxUint256;
+        busyLabel.value = "";
+      }
+    }
+
+    // 售罄 / 余额不足这类问题会在链上直接 revert，不会把钱包当成
+    // 「高 gas 的不可能交易」塞进队列堵住 nonce。
+    const hash = await walletClient().writeContract({
       account: account.value,
       chain: CHAIN,
+      address: ZAP,
+      abi: zapAbi,
+      functionName: "mintCard",
+      args: [CARD_ADDRESS, tierId, account.value],
+      value: ethPortion,
     });
-    const hash = await walletClient().writeContract(request);
     await publicClient.waitForTransactionReceipt({ hash });
     await load();
   } catch (cause) {
@@ -842,11 +876,11 @@ async function mint(tierId: number): Promise<void> {
   }
 }
 
-/** 读一次授权额度，用来决定按钮显示「铸造」还是「授权并铸造」 */
-async function loadAllowance(): Promise<void> {  const owner = account.value;
+/** 读一次授权额度（给 zap 的），用来决定按钮显示「铸造」还是「授权并铸造」 */
+async function loadAllowance(): Promise<void> {
+  const owner = account.value;
   const token = paymentToken.value;
-  const card = CARD_ADDRESS;
-  if (!owner || !token || !card) {
+  if (!owner || !token || !ZAP) {
     allowance.value = null;
     return;
   }
@@ -855,83 +889,11 @@ async function loadAllowance(): Promise<void> {  const owner = account.value;
       address: token,
       abi: erc20Abi,
       functionName: "allowance",
-      args: [owner, card],
+      args: [owner, ZAP],
     });
   } catch {
     allowance.value = null;
   }
-}
-
-/** 授权卡合约能拉取的支付代币数量；已经够就直接跳过 */
-async function ensureAllowance(amount: bigint): Promise<void> {
-  const owner = account.value;
-  const token = paymentToken.value;
-  const card = CARD_ADDRESS;
-  const client = walletClient();
-  if (!owner || !token || !card || !client) throw new Error("missing wallet context");
-
-  const current = await publicClient.readContract({
-    address: token,
-    abi: erc20Abi,
-    functionName: "allowance",
-    args: [owner, card],
-  });
-  if (current >= amount) {
-    allowance.value = current;
-    return;
-  }
-
-  busyLabel.value = t("cards.approving");
-  const hash = await client.writeContract({
-    address: token,
-    abi: erc20Abi,
-    functionName: "approve",
-    args: [card, amount],
-    account: owner,
-    chain: CHAIN,
-  });
-  await publicClient.waitForTransactionReceipt({ hash });
-  allowance.value = amount;
-  busyLabel.value = "";
-}
-
-/**
- * 铸造是 `safeTransferFrom` 拉 WETH，钱包里只有原生 ETH 的话会 revert。
- * 所以先把差额 wrap 成 WETH，再走授权 + 铸造。
- */
-async function ensurePaymentBalance(price: bigint): Promise<void> {
-  const owner = account.value;
-  const token = paymentToken.value;
-  const client = walletClient();
-  if (!owner || !token || !client) throw new Error("missing wallet context");
-
-  const [balance, native] = await Promise.all([
-    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
-    publicClient.getBalance({ address: owner }),
-  ]);
-  payBalance.value = balance;
-  ethBalance.value = native;
-  balancesReady.value = true;
-  if (balance >= price) return;
-
-  // 非 WETH 支付时没有原生币可补
-  if (token.toLowerCase() !== WETH.toLowerCase()) throw new Error(t("cards.insufficient"));
-
-  const shortfall = price - balance;
-  if (native < shortfall + GAS_RESERVE) throw new Error(t("actions.insufficientEth"));
-
-  busyLabel.value = t("cards.wrapping");
-  const wrapHash = await client.writeContract({
-    account: owner,
-    chain: CHAIN,
-    address: WETH,
-    abi: wethAbi,
-    functionName: "deposit",
-    value: shortfall,
-  });
-  await publicClient.waitForTransactionReceipt({ hash: wrapHash });
-  payBalance.value = balance + shortfall;
-  busyLabel.value = "";
 }
 
 /**

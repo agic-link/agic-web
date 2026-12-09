@@ -33,6 +33,7 @@ const lines = [
   `VITE_VAULT_USDC=${d.usdcVault}`,
   `VITE_CARD_AGIC=${d.dividendCard}`,
   `VITE_FEE_ROUTER=${d.feeRouter}`,
+  ...(d.zap ? [`VITE_ZAP=${d.zap}`] : []),
   ...(d.blockNumber ? [`VITE_HISTORY_FROM_BLOCK=${d.blockNumber}`] : []),
   "",
 ];
