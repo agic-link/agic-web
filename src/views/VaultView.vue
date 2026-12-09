@@ -23,7 +23,7 @@
         <dl>
           <div>
             <dt>{{ t("vault.totalAssets") }}</dt>
-            <dd>{{ formatAmount(totalAssets, decimals) }} {{ symbol }}</dd>
+            <dd>{{ amountWithSymbol(totalAssets, decimals) }}</dd>
           </div>
           <div>
             <dt>{{ t("vault.apy") }}</dt>
@@ -31,7 +31,7 @@
           </div>
           <div>
             <dt>{{ t("vault.unrealized") }}</dt>
-            <dd>{{ formatAmount(unrealized, decimals) }}</dd>
+            <dd>{{ dashOr(unrealized, decimals) }}</dd>
           </div>
         </dl>
       </div>
@@ -41,15 +41,15 @@
         <dl>
           <div>
             <dt>{{ t("position.redeemable") }}</dt>
-            <dd>{{ formatAmount(userAssets, decimals) }} {{ symbol }}</dd>
+            <dd>{{ amountWithSymbol(userAssets, decimals) }}</dd>
           </div>
           <div>
             <dt>{{ t("position.ethBalance") }}</dt>
-            <dd>{{ formatAmount(ethBalance, 18) }} ETH</dd>
+            <dd>{{ dashOr(ethBalance, 18) }} ETH</dd>
           </div>
           <div>
             <dt>{{ t("position.tokenBalance", { symbol: symbol || "—" }) }}</dt>
-            <dd>{{ formatAmount(assetBalance, decimals) }} {{ symbol }}</dd>
+            <dd>{{ amountWithSymbol(assetBalance, decimals) }}</dd>
           </div>
         </dl>
         <p v-if="!isConnected" class="hint">{{ t("position.connectHint") }}</p>
@@ -96,12 +96,14 @@
         <button class="link" @click="setMax">
           {{ mode === "deposit" ? t("actions.maxDeposit") : t("actions.maxWithdraw") }}
         </button>
-        · {{ mode === "deposit" ? availableLabel : redeemableLabel }}
+        <!-- 数据到手前不显示数字，也不放「读取中」占位文案 -->
+        <template v-if="ready">
+          · {{ mode === "deposit" ? availableLabel : redeemableLabel }}
+        </template>
       </p>
       <p v-if="mode === 'deposit' && isWeth" class="hint">{{ t("actions.wrapHint") }}</p>
       <p v-if="!isConnected" class="hint">{{ t("actions.connectFirst") }}</p>
       <p v-if="error" class="err">{{ error }}</p>
-      <p v-if="loading" class="hint">{{ t("actions.loading") }}</p>
     </div>
 
     <div class="panel">
@@ -161,7 +163,6 @@ const {
   depositsPaused,
   planRows,
   blendedApy,
-  loading,
   error: loadError,
   load,
 } = useVaultData(vaultAddress, vaultOptions(props.address));
@@ -183,6 +184,8 @@ const amount = ref("");
 const mode = ref<"deposit" | "withdraw">("deposit");
 const busy = ref(false);
 const error = ref("");
+/** 链上数据到手后才显示金额：避免先闪一个 0，也就不用「读取链上数据…」之类的占位文案 */
+const ready = ref(false);
 
 const WETH = "0x4200000000000000000000000000000000000006" as Address;
 /** 留一点 ETH 付 gas，不然 Max 会把 gas 也存进去 */
@@ -210,6 +213,15 @@ const redeemableLabel = computed(
 );
 
 const unrealized = computed(() => (totalAssets.value > accounted.value ? totalAssets.value - accounted.value : 0n));
+
+/** 数据到手前统一显示 —，既不放「读取链上数据…」占位，也不会先闪一个 0 */
+function dashOr(value: bigint, digits: number): string {
+  return ready.value ? formatAmount(value, digits) : "—";
+}
+
+function amountWithSymbol(value: bigint, digits: number): string {
+  return ready.value && symbol.value ? `${formatAmount(value, digits)} ${symbol.value}` : "—";
+}
 
 const amountValue = computed(() => {
   try {
@@ -298,6 +310,7 @@ function setMax(): void {
 async function refreshAll(): Promise<void> {
   await load();
   await loadPosition();
+  ready.value = true;
 }
 
 /** 等确认，但绝不无限挂起：钱包连错链时交易永远不会出现在本站 RPC 上 */
@@ -406,14 +419,8 @@ async function withdraw(): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  await load();
-  await loadPosition();
-});
+onMounted(refreshAll);
 
 watch(account, loadPosition);
-watch(vaultAddress, async () => {
-  await load();
-  await loadPosition();
-});
+watch(vaultAddress, refreshAll);
 </script>

@@ -44,7 +44,11 @@ ssh -N -L 8545:172.17.0.1:8545 -i ~/.ssh/jp_rsa ubuntu@54.95.35.119 &
 # 3. 本地：构建并把 dist 传上去
 npm run build            # 读 .env.production
 tar -czf dist.tgz -C dist . && scp dist.tgz ubuntu@54.95.35.119:/tmp/
-ssh ubuntu@54.95.35.119 'tar -xzf /tmp/dist.tgz -C /home/ubuntu/agic-web/dist'
+# ⚠️ 必须「就地换内容」，不要把 dist 目录 mv 走再 mv 回来：
+#    容器是 bind mount，mv 会让它继续指向旧 inode，页面顽固显示旧构建。
+ssh ubuntu@54.95.35.119 'rm -rf /home/ubuntu/agic-web/dist/* && tar -xzf /tmp/dist.tgz -C /home/ubuntu/agic-web/dist'
+# 验证（应当与本地 dist/index.html 里的 index-xxxx.js 一致）：
+ssh ubuntu@54.95.35.119 "grep -o 'index-[A-Za-z0-9_-]*[.]js' /home/ubuntu/agic-web/dist/index.html"
 
 # 4. 服务器：起静态站点
 cd /home/ubuntu/agic-web && sudo docker-compose up -d
