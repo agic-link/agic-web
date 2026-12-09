@@ -1,0 +1,22 @@
+[Unit]
+Description=AGIC Base fork (anvil)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/agic-web
+# 上游用 publicnode：mainnet.base.org 的头块会滞后一两千块，固定块高时容易拉不到
+ExecStart=/home/ubuntu/.foundry/bin/anvil \
+    --fork-url https://base-rpc.publicnode.com \
+    --fork-block-number 68200000 \
+    --host 172.17.0.1 --port 8545 \
+    --state /home/ubuntu/agic-web/data/state.json \
+    --state-interval 60 \
+    --allow-origin https://agic.link
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

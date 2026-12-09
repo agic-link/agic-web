@@ -1,0 +1,20 @@
+# AGIC 新前端（静态托管）+ Base fork 演示环境 —— 东京服务器
+#
+# 拓扑：
+#   浏览器 ──https──> root_nginx_1 (443, /root/default.conf)
+#                     ├─ /      → 172.17.0.1:8001 → agic-web（本文件，nginx:alpine + dist）
+#                     └─ /rpc   → 172.17.0.1:8545 → anvil（systemd: agic-anvil.service）
+#
+# anvil 与证书不在这里：anvil 是 systemd 服务（见 systemd/agic-anvil.service），
+# 证书由 /root/cert-renew 自动续期，边缘 nginx 配置在 /root/default.conf。
+services:
+  agic-web:
+    image: nginx:alpine
+    container_name: agic-web
+    restart: always
+    # 只绑 docker0 网桥，由边缘 nginx 反代，不直接暴露公网
+    ports:
+      - "172.17.0.1:8001:80"
+    volumes:
+      - /home/ubuntu/agic-web/dist:/usr/share/nginx/html:ro
+      - /home/ubuntu/agic-web/nginx.conf:/etc/nginx/conf.d/default.conf:ro

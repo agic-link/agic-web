@@ -6,6 +6,8 @@ dist-ssr/
 .env
 .env.*
 !.env.example
+# 生产构建配置要入库：它记录了 agic.link 指向的合约地址与 RPC
+!.env.production
 
 # 编辑器 / 系统
 .vscode/
