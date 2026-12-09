@@ -155,7 +155,7 @@ export const zhHant: Record<string, string> = {
   "cards.remaining": "待釋放",
   "cards.endsAt": "結束於",
   "cards.pending": "待領",
-  "cards.pendingLive": "待領金額以鏈上結算為準（每 30 秒校準一次）；一筆交易就能把這張卡上的所有資產取走。",
+  "cards.pendingLive": "待領金額依金庫年化即時滾動，鏈上結算會自動校正；一筆交易就能把這張卡上的所有資產取走。",
   "cards.claimAll": "領取此卡",
   "cards.claimNotSettled": "現在沒有可領取的金額：卡池收益已全部領走，或還沒有新的收益注入。",
   "cards.perToken": "依卡權重分配",

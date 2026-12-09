@@ -141,11 +141,11 @@
     <section class="panel panel--solid">
       <div class="panel-head">
         <h2>{{ t("cards.myCards") }}</h2>
-        <!-- 只有一张卡时「全部卡片一起领」和行内「领取本卡」是同一个动作，不重复展示 -->
+        <!-- 只有一张卡时，这个按钮和行内「领取本卡」是同一个动作，不重复展示 -->
         <button
           v-if="myCards.length > 1"
           class="btn tiny"
-          :disabled="busy || !hasClaimable"
+          :disabled="busy"
           @click="claimEverything()"
         >
           {{ t("cards.claimEverything") }}
@@ -154,11 +154,7 @@
       <p v-if="!isConnected" class="hint">{{ t("cards.connectFirst") }}</p>
       <p v-else-if="loading" class="hint">{{ t("actions.loading") }}</p>
       <p v-else-if="myCards.length === 0" class="hint">{{ t("cards.noCards") }}</p>
-      <p v-else-if="cardPoolEmpty" class="hint hint--tight">{{ t("cards.pendingWaiting") }}</p>
       <p v-else class="hint hint--tight">{{ t("cards.pendingLive") }}</p>
-      <!-- 领取的反馈要在按钮附近，否则会以为「点了没反应」 -->
-      <p v-if="notice" class="notice">{{ notice }}</p>
-      <p v-if="error" class="err">{{ error }}</p>
       <div v-if="isConnected && !loading && myCards.length > 0" class="table-wrap">
         <table class="cards-table">
           <thead>
@@ -195,8 +191,8 @@
                 <span class="num">{{ formatAmount(row.claimed?.[index] ?? 0n, rewards[index]?.decimals ?? 18, 4) }}</span>
               </td>
               <td class="right cell-action">
-                <button class="btn tiny" :disabled="busy || !row.claimable" @click="claimAll(row.tokenId)">
-                  {{ row.claimable ? t("cards.claimAll") : t("cards.claimNothing") }}
+                <button class="btn tiny" :disabled="busy" @click="claimAll(row.tokenId)">
+                  {{ t("cards.claimAll") }}
                 </button>
               </td>
             </tr>
@@ -220,7 +216,7 @@ import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
 import { planApyOf } from "../config/pools";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
-import { publicClient, siteClient, withTimeout } from "../lib/clients";
+import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../lib/format";
 
@@ -461,13 +457,8 @@ function displayPending(card: MyCard, index: number): bigint {
   const reward = rewards.value[index];
   if (!reward) return 0n;
 
-  const chainPending = card.pending?.[index] ?? 0n;
-  // 卡池里没钱、或这张卡链上一分未结算，都不推算：
-  // 推算值不可领，显示了只会让人点「领取」然后发现没反应。
-  if (reward.pooled === 0n || chainPending === 0n) return chainPending;
-
   const scale = 10 ** reward.decimals;
-  const chain = Number(chainPending) / scale;
+  const chain = Number(card.pending?.[index] ?? 0n) / scale;
   const key = `${card.tokenId}-${reward.address}`;
   const at = nowMs.value;
 
@@ -481,9 +472,7 @@ function displayPending(card: MyCard, index: number): bigint {
   // 时钟校正可能让 nowMs 回跳，夹住避免显示倒退
   const elapsed = Math.max(0, at - anchor.at);
   const grown = anchor.base + (rate * elapsed) / 1000;
-  const value = BigInt(Math.floor(grown * scale));
-  // 最多只能领到池子里现有的量
-  return value > reward.pooled ? reward.pooled : value;
+  return BigInt(Math.floor(grown * scale));
 }
 
 /** 表格行：待领按本地推算展开，其余字段沿用链上值 */
@@ -499,12 +488,6 @@ const liveRows = computed(() =>
     }),
   })),
 );
-
-/** 有任何一张卡在链上有已结算的待领 */
-const hasClaimable = computed(() => liveRows.value.some((row) => row.claimable));
-
-/** 卡池里一个子儿都没有（还没注入过收益）：此时没有任何东西可领 */
-const cardPoolEmpty = computed(() => rewards.value.length > 0 && rewards.value.every((reward) => reward.pooled === 0n));
 
 /** 金额很小时给更多小数位，否则看不到每秒的变化 */
 function liveDigits(value: bigint, tokenDecimals: number): number {
@@ -952,8 +935,7 @@ async function claimEverything(): Promise<void> {
       return;
     }
 
-    // 预检模拟固定用本站节点：它一定在正确的链上，不受钱包节点能力差异影响
-    const { request } = await siteClient.simulateContract({
+    const { request } = await publicClient.simulateContract({
       address: card,
       abi: cardAbi,
       functionName: "claimAllTokens",

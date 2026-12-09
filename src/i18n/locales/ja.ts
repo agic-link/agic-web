@@ -155,7 +155,7 @@ export const ja: Record<string, string> = {
   "cards.remaining": "未放出",
   "cards.endsAt": "終了",
   "cards.pending": "受取待ち",
-  "cards.pendingLive": "受取可能額はチェーン上の決済が基準です（30 秒ごとに再取得）。1 回のトランザクションでそのカードの全資産を引き出せます。",
+  "cards.pendingLive": "受取可能額はヴォールトの年率でリアルタイムに増加し、チェーン決済時に自動補正されます。1 回のトランザクションでそのカードの全資産を引き出せます。",
   "cards.claimAll": "このカードを受取",
   "cards.claimNotSettled": "現在受け取れる金額はありません。プールの収益がすべて受取済みか、まだ新しい収益が入っていません。",
   "cards.perToken": "カード権重で分配",

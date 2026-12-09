@@ -154,7 +154,7 @@ export const ko: Record<string, string> = {
   "cards.remaining": "미지급",
   "cards.endsAt": "종료",
   "cards.pending": "수령 대기",
-  "cards.pendingLive": "수령 가능 금액은 온체인 정산 기준입니다(30초마다 재조회). 한 번의 트랜잭션으로 카드의 모든 자산을 출금합니다.",
+  "cards.pendingLive": "수령 가능 금액은 볼트 연수익률로 실시간 증가하며 체인 정산 시 자동 보정됩니다. 한 번의 트랜잭션으로 카드의 모든 자산을 출금합니다.",
   "cards.claimAll": "이 카드 수령",
   "cards.claimNotSettled": "지금 수령할 금액이 없습니다. 풀 수익을 모두 수령했거나 아직 새로운 수익이 들어오지 않았습니다.",
   "cards.perToken": "카드 가중치로 분배",
