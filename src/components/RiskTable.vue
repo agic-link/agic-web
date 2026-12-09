@@ -41,26 +41,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
 import type { Address } from "viem";
 
-import { useVaultData, type PlanRow } from "../composables/useVaultData";
-import { vaultOptions } from "../config";
+import type { PlanRow } from "../composables/useRiskPage";
 import { useI18n } from "../i18n";
 import { formatAmount, formatApy, percentOf, shortAddress } from "../lib/format";
 
-const props = defineProps<{ label: string; address: Address }>();
+/** 纯展示：数据由 RiskView 用一次 multicall 拉好后传进来 */
+defineProps<{
+  label: string;
+  address: Address;
+  decimals: number;
+  totalAssets: bigint;
+  rows: PlanRow[];
+  blendedApy: number | null;
+  loading: boolean;
+  error: string;
+}>();
+
 const { t } = useI18n();
-
-const vault = computed<Address | undefined>(() => props.address);
-const options = vaultOptions(props.address);
-const { decimals, totalAssets, planRows, blendedApy, loading, error, load } = useVaultData(vault, options);
-
-/**
- * 展示的是「预定的资金分配计划」，不是「当前有余额的池子」——
- * 池子是上线前评估后定死的，用户存不存钱都要能看到。
- */
-const rows = computed<PlanRow[]>(() => planRows.value);
 
 /** 未接入 / 仅退出 / 上游满仓 三种情况单独提示，其余算正常 */
 function statusLabel(row: PlanRow): string {
@@ -69,8 +68,6 @@ function statusLabel(row: PlanRow): string {
   if (row.depositRoom === 0n) return t("alloc.poolFull");
   return t("alloc.normal");
 }
-
-onMounted(load);
 </script>
 
 <style scoped>

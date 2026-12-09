@@ -1,6 +1,7 @@
 import { isAddress, type Address } from "viem";
 import type { Chain } from "viem";
 
+import { poolPlan } from "./config/pools";
 import { shortAddress } from "./lib/format";
 
 export interface VaultConfig {
@@ -37,6 +38,22 @@ export function vaultKey(address?: string): string | undefined {
   if (!address) return undefined;
   return VAULTS.find((vault) => vault.address.toLowerCase() === address.toLowerCase())?.key;
 }
+
+/**
+ * 单资产金库的币种展示信息。金库的 key 已经说明它是哪个币，
+ * 所以不用为了 symbol/decimals 再单独拉一次 asset()。
+ */
+const VAULT_META: Record<string, { symbol: string; decimals: number }> = {
+  weth: { symbol: "WETH", decimals: 18 },
+  usdc: { symbol: "USDC", decimals: 6 },
+};
+
+export function vaultMeta(key?: string): { symbol: string; decimals: number } {
+  return (key ? VAULT_META[key] : undefined) ?? { symbol: "", decimals: 18 };
+}
+
+/** 注册表：capOf / isExitOnly 都在它上面 */
+export const REGISTRY: Address | undefined = envAddress(import.meta.env.VITE_REGISTRY);
 
 export const CARD_ADDRESS: Address | undefined = envAddress(import.meta.env.VITE_CARD_AGIC);
 
@@ -132,4 +149,22 @@ export function sourceLabel(address?: string): string {
 export function vaultLabel(address?: string): string {
   if (!address) return "Vault";
   return VAULTS.find((vault) => vault.address.toLowerCase() === address.toLowerCase())?.label ?? "Vault";
+}
+
+/**
+ * 某个金库的收益源地址，顺序与计划表一致。
+ *
+ * 靠「VITE_SOURCE_LABELS 的 address→名称」∩「计划表里的名称」得来——
+ * 有了它，首页/池子页可以在**一次** multicall 里把所有池子的数据读完，
+ * 不需要先调 `sources()` 再补一轮（那是多出来的一次串行 RPC）。
+ *
+ * 拿不到（没配 VITE_SOURCE_LABELS 的开发环境）时返回空数组，调用方退回读链上 `sources()`。
+ */
+export function vaultSourceAddresses(key?: string): Address[] {
+  if (!key) return [];
+  const labels = new Set(poolPlan(key).map((entry) => entry.label));
+  if (labels.size === 0) return [];
+  return Object.entries(SOURCE_LABELS)
+    .filter(([, label]) => labels.has(label))
+    .map(([address]) => address as Address);
 }

@@ -19,7 +19,7 @@ if (!existsSync(jsonPath)) {
 }
 
 const d = JSON.parse(readFileSync(jsonPath, "utf8"));
-const need = ["wethVault", "usdcVault", "dividendCard", "feeRouter"];
+const need = ["wethVault", "usdcVault", "dividendCard", "feeRouter", "poolRegistry"];
 const missing = need.filter((k) => !d[k]);
 if (missing.length) {
   console.error(`部署文件缺字段：${missing.join(", ")}`);
@@ -33,6 +33,7 @@ const lines = [
   `VITE_VAULT_USDC=${d.usdcVault}`,
   `VITE_CARD_AGIC=${d.dividendCard}`,
   `VITE_FEE_ROUTER=${d.feeRouter}`,
+  `VITE_REGISTRY=${d.poolRegistry}`,
   ...(d.zap ? [`VITE_ZAP=${d.zap}`] : []),
   ...(d.blockNumber ? [`VITE_HISTORY_FROM_BLOCK=${d.blockNumber}`] : []),
   "",

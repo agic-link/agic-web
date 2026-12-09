@@ -33,6 +33,9 @@ export async function batchRead(contracts: ContractFunctionParameters[]): Promis
     const raw = (await publicClient.multicall({
       contracts,
       allowFailure: true,
+      // batchSize 按**字节**算，viem 默认会把大的批次拆成多个请求；
+      // 0 = 不拆，保证一次 eth_call 拿完（anvil/公共节点都吃得下）。
+      batchSize: 0,
     } as never)) as unknown as Array<SuccessSlot | FailureSlot>;
 
     return raw.map((item) =>
