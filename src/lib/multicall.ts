@@ -73,3 +73,11 @@ export function boolAt(slots: Slot<unknown>[], index: number, fallback = false):
   const value = at<boolean>(slots, index);
   return typeof value === "boolean" ? value : fallback;
 }
+
+/** uint8/uint16 这类会被 viem 解成 number，用 bigint 取会拿到 null，所以单独开一个 */
+export function numAt(slots: Slot<unknown>[], index: number, fallback = 0): number {
+  const value = at<number | bigint>(slots, index);
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  return fallback;
+}

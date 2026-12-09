@@ -52,6 +52,17 @@ export function vaultMeta(key?: string): { symbol: string; decimals: number } {
   return (key ? VAULT_META[key] : undefined) ?? { symbol: "", decimals: 18 };
 }
 
+/** 协议里用到的两个币（WETH / Base USDC），界面上的符号与精度直接取这里，不必再上链读 */
+const TOKEN_META: Record<string, { symbol: string; decimals: number }> = {
+  "0x4200000000000000000000000000000000000006": { symbol: "WETH", decimals: 18 },
+  "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": { symbol: "USDC", decimals: 6 },
+};
+
+export function tokenMeta(address?: string): { symbol: string; decimals: number } | undefined {
+  if (!address) return undefined;
+  return TOKEN_META[address.toLowerCase()];
+}
+
 /** 注册表：capOf / isExitOnly 都在它上面 */
 export const REGISTRY: Address | undefined = envAddress(import.meta.env.VITE_REGISTRY);
 

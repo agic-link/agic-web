@@ -1,11 +1,12 @@
 import { ref, type Ref } from "vue";
 import type { Address } from "viem";
 
-import { cardAbi, cardEventAbi, erc20Abi, vaultAbi, vaultEventAbi } from "../abi";
-import { CARD_ADDRESS, VAULTS } from "../config";
+import { cardAbi, cardEventAbi, erc20Abi, vaultEventAbi } from "../abi";
+import { CARD_ADDRESS, VAULTS, tokenMeta, vaultMeta } from "../config";
 import { archiveClient as publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
-import { formatAmount } from "../lib/format";
+import { formatAmount, shortAddress } from "../lib/format";
+import { at, batchRead } from "../lib/multicall";
 
 export type HistoryKind = "deposit" | "withdraw" | "mint" | "claim";
 
@@ -97,18 +98,9 @@ export function useHistory(account: Ref<Address | undefined>) {
 
     const collected: HistoryRecord[] = [];
 
-    for (const vault of VAULTS) {
-      const asset = await publicClient.readContract({
-        address: vault.address,
-        abi: vaultAbi,
-        functionName: "asset",
-      });
-      const [symbol, decimals] = await Promise.all([
-        publicClient.readContract({ address: asset, abi: erc20Abi, functionName: "symbol" }),
-        publicClient.readContract({ address: asset, abi: erc20Abi, functionName: "decimals" }),
-      ]);
-
-      const [deposits, withdrawals] = await Promise.all([
+    /** 一个金库的两类事件（存取各一次 getLogs）；eventName 写字面量，保留 viem 的返回类型 */
+    const vaultEvents = (vault: (typeof VAULTS)[number]) =>
+      Promise.all([
         publicClient.getContractEvents({
           address: vault.address,
           abi: vaultEventAbi,
@@ -126,6 +118,46 @@ export function useHistory(account: Ref<Address | undefined>) {
           toBlock: "latest",
         }),
       ]);
+
+    // 卡片的三个请求（铸造 / 领取 / 支付币种）与金库事件互不依赖，全部一起发。
+    // 原来「金库 → 读 asset → 读 symbol/decimals → getLogs → 再看卡片」是串行的，要好几个往返。
+    const cardPromise = CARD_ADDRESS
+      ? Promise.all([
+          publicClient.getContractEvents({
+            address: CARD_ADDRESS,
+            abi: cardEventAbi,
+            eventName: "CardMinted",
+            args: { to: user },
+            fromBlock,
+            toBlock: "latest",
+          }),
+          publicClient.getContractEvents({
+            address: CARD_ADDRESS,
+            abi: cardEventAbi,
+            eventName: "Claimed",
+            args: { owner: user },
+            fromBlock,
+            toBlock: "latest",
+          }),
+          // 卡的支付币种（用于把铸造价格换算成数量），和其它请求一起发
+          publicClient.readContract({
+            address: CARD_ADDRESS,
+            abi: cardAbi,
+            functionName: "paymentToken",
+          }),
+        ])
+      : Promise.resolve(null);
+
+    const [vaultLogs, cardLogs] = await Promise.all([
+      Promise.all(VAULTS.map((vault) => vaultEvents(vault))),
+      cardPromise,
+    ]);
+
+    // 币种符号/精度取本地配置（单资产金库，key 就是币种），不再每个金库读 3 次链上元数据
+    vaultLogs.forEach(([deposits, withdrawals], index) => {
+      const vault = VAULTS[index];
+      if (!vault) return;
+      const { symbol, decimals } = vaultMeta(vault.key);
 
       for (const log of deposits) {
         collected.push({
@@ -152,61 +184,45 @@ export function useHistory(account: Ref<Address | undefined>) {
           timestamp: logTimestamp(log),
         });
       }
-    }
+    });
 
-    if (CARD_ADDRESS) {
-      const paymentToken = await publicClient.readContract({
-        address: CARD_ADDRESS,
-        abi: cardAbi,
-        functionName: "paymentToken",
-      });
-      const [symbol, decimals] = await Promise.all([
-        publicClient.readContract({ address: paymentToken, abi: erc20Abi, functionName: "symbol" }),
-        publicClient.readContract({ address: paymentToken, abi: erc20Abi, functionName: "decimals" }),
-      ]);
+    if (cardLogs) {
+      const [mints, claims, paymentToken] = cardLogs;
 
-      const cache = new Map<string, { symbol: string; decimals: number }>();
-      cache.set(paymentToken.toLowerCase(), { symbol, decimals });
-      async function tokenMeta(token: Address): Promise<{ symbol: string; decimals: number }> {
-        const key = token.toLowerCase();
-        const hit = cache.get(key);
-        if (hit) return hit;
-        const [sym, dec] = await Promise.all([
-          publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
-          publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-        ]);
-        const meta = { symbol: sym, decimals: Number(dec) };
-        cache.set(key, meta);
-        return meta;
+      // 币种符号/精度优先查本地表（WETH / USDC），只有不认识的币才上链补一次
+      const metaCache = new Map<string, { symbol: string; decimals: number }>();
+      const metaOf = (token: Address) =>
+        metaCache.get(token.toLowerCase()) ??
+        tokenMeta(token) ?? { symbol: shortAddress(token), decimals: 18 };
+
+      const unknown = [...new Set(claims.map((log) => (log.args.token as Address).toLowerCase()))].filter(
+        (address) => !tokenMeta(address) && !metaCache.has(address),
+      );
+      if (unknown.length > 0) {
+        const slots = await batchRead(
+          unknown.flatMap((address) => [
+            { address: address as Address, abi: erc20Abi, functionName: "symbol" as const },
+            { address: address as Address, abi: erc20Abi, functionName: "decimals" as const },
+          ]),
+        );
+        unknown.forEach((address, i) => {
+          const symbol = at<string>(slots, i * 2);
+          const decimals = at<number>(slots, i * 2 + 1);
+          if (symbol !== null && decimals !== null) {
+            metaCache.set(address, { symbol: String(symbol), decimals: Number(decimals) });
+          }
+        });
       }
-
-      const [mints, claims] = await Promise.all([
-        publicClient.getContractEvents({
-          address: CARD_ADDRESS,
-          abi: cardEventAbi,
-          eventName: "CardMinted",
-          args: { to: user },
-          fromBlock,
-          toBlock: "latest",
-        }),
-        publicClient.getContractEvents({
-          address: CARD_ADDRESS,
-          abi: cardEventAbi,
-          eventName: "Claimed",
-          args: { owner: user },
-          fromBlock,
-          toBlock: "latest",
-        }),
-      ]);
+      const payMeta = metaOf(paymentToken as Address);
 
       for (const log of mints) {
         collected.push({
           id: `${log.transactionHash}-${log.logIndex}`,
           kind: "mint",
-          symbol,
+          symbol: payMeta.symbol,
           tokenId: log.args.tokenId,
           amount: log.args.price ?? 0n,
-          decimals,
+          decimals: payMeta.decimals,
           blockNumber: log.blockNumber ?? 0n,
           txHash: log.transactionHash,
           timestamp: logTimestamp(log),
@@ -224,7 +240,7 @@ export function useHistory(account: Ref<Address | undefined>) {
 
       for (const log of claims) {
         const token = (log.args.token ?? paymentToken) as Address;
-        const meta = await tokenMeta(token);
+        const meta = metaOf(token);
         const key = log.transactionHash;
         const entry: ClaimGroup = grouped.get(key) ?? {
           totals: new Map(),

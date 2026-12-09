@@ -198,9 +198,6 @@
           </tbody>
         </table>
       </div>
-      <p v-if="isConnected && !loading && myCards.length > 0 && allSettled && totalRate === 0" class="hint">
-        {{ t("cards.nothingPending") }}
-      </p>
     </section>
   </div>
 </template>
@@ -208,16 +205,18 @@
 <script setup lang="ts">
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { type Address, maxUint256 } from "viem";
+import { type Address, type ContractFunctionParameters, maxUint256 } from "viem";
 
 import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi } from "../abi";
-import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
-import { planApyOf } from "../config/pools";
+import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN, tokenMeta } from "../config";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
 import { publicClient, withTimeout } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../lib/format";
+import { addrAt, at, batchRead, bigAt, numAt } from "../lib/multicall";
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 
 interface TierRow {
   id: number;
@@ -306,30 +305,6 @@ const needWrap = computed(
     tiers.value.some((tier) => payBalance.value < tier.price),
 );
 
-async function loadWalletBalances(): Promise<void> {
-  const owner = account.value;
-  const token = paymentToken.value;
-  if (!owner) {
-    payBalance.value = 0n;
-    ethBalance.value = 0n;
-    balancesReady.value = true;
-    return;
-  }
-  try {
-    const [tokenBalance, native] = await Promise.all([
-      token
-        ? publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] })
-        : Promise.resolve(0n as bigint),
-      publicClient.getBalance({ address: owner }),
-    ]);
-    payBalance.value = tokenBalance;
-    ethBalance.value = native;
-    balancesReady.value = true;
-  } catch {
-    // 读不到就沿用上一次的数值，不阻塞其它流程
-  }
-}
-
 const fmt = (value: bigint) => formatAmount(value, decimals.value, 4);
 
 /** 三档全部售罄时的总份数（weight x maxSupply 之和） */
@@ -340,14 +315,6 @@ const pctOf = (value: number) => `${(value * 100).toFixed(value * 100 >= 10 ? 0 
 function hasPending(card: MyCard): boolean {
   return card.pending.some((amount) => amount > 0n);
 }
-
-/** 名下所有卡的待领都是 0 */
-const allSettled = computed(() => myCards.value.every((card) => !hasPending(card)));
-
-/** 全部卡片每秒能分到的量（用于判断是否真的有收益在跑） */
-const totalRate = computed(() =>
-  rewards.value.reduce((sum, reward) => sum + ratePerWeight(reward) * Number(mintedWeight.value), 0),
-);
 
 const feeBps = ref<number | null>(null);
 const feeLabel = computed(() => (feeBps.value === null ? "10%" : `${(feeBps.value / 100).toFixed(2)}%`));
@@ -361,54 +328,11 @@ function progress(tier: TierRow): string {
 }
 
 /* ------------------------------------------------------------------
- * 待领的本地实时推算
- * 拿到「金库规模 + 金库年化 + 绩效费 + 卡池份额 + 卡权重」就能算出
- * 每秒新增多少，前端自己走，不用靠轮询。链上结算时再把基准对齐。
+ * 待领的本地实时滚动
+ * 速率只取「链上 accPerWeight 的实测增量」——卡池的钱是金库结算时才注入一笔，
+ * 用「金库年化 × 绩效费」去估会长期跑偏（卡页显示的数字和领到手的不一致）。
+ * 拿到基准后前端自己走，链上结算时再把基准对齐。
  * ------------------------------------------------------------------ */
-const SECONDS_PER_YEAR = 31_557_600;
-
-/**
- * 卡页只需要「金库规模 + 金库年化」两件事：
- * - 规模：每个金库一次 totalAssets（不是整张池子表）
- * - 年化：直接用计划表（配比=风险归一化后，它就是实际加权年化）
- * 之前这里挂了两个 useVaultData，光首屏就多出近百个 eth_call，页面 3 秒才出卡。
- */
-const vaultSize = ref<Record<string, bigint>>({});
-
-async function loadVaultSizes(): Promise<void> {
-  await Promise.all(
-    VAULTS.map(async (vault) => {
-      try {
-        vaultSize.value[vault.key] = await publicClient.readContract({
-          address: vault.address,
-          abi: vaultAbi,
-          functionName: "totalAssets",
-        });
-      } catch {
-        // 读不到就沿用上一次的数值，不阻塞卡面渲染
-      }
-    }),
-  );
-}
-
-/** 分红资产 → 金库 key */
-function vaultKeyOf(reward: RewardToken): string | undefined {
-  const symbol = reward.symbol.toUpperCase();
-  if (symbol.includes("WETH")) return "weth";
-  if (symbol.includes("USDC")) return "usdc";
-  return undefined;
-}
-
-/** 每 1 份权重每秒能分到的该资产数量 */
-function ratePerWeight(reward: RewardToken): number {
-  const key = vaultKeyOf(reward);
-  if (!key) return 0;
-  const apy = planApyOf(key);
-  const total = Number(vaultSize.value[key] ?? 0n) / 10 ** reward.decimals;
-  const weight = Number(mintedWeight.value);
-  if (apy <= 0 || total <= 0 || weight <= 0) return 0;
-  return (total * apy * feeShare.value * cardShare.value) / weight / SECONDS_PER_YEAR;
-}
 
 interface PendingAnchor {
   /** 基准时间（毫秒，链上时钟） */
@@ -450,6 +374,24 @@ async function syncChainClock(): Promise<void> {
   }
 }
 
+/**
+ * 每 1 份权重每秒的**实测**增量。
+ *
+ * 卡池的钱是「金库结算收益时才注入一笔」，所以真实速度只能从
+ * `accPerWeight` 的增长看出来；用「估值 × 绩效费」估算会长期跑偏，
+ * 于是卡页显示的数字和领到手（记录里）的数字对不上。
+ * 这里取首次采样到现在的长期平均，既能一直滚动，又不会因为单次结算而跳。
+ */
+function measuredRatePerWeight(reward: RewardToken): number | null {
+  const sample = accSamples.get(reward.address.toLowerCase());
+  if (!sample) return null;
+  const seconds = (sample.lastAt - sample.firstAt) / 1000;
+  if (seconds < 6) return null;
+  const delta = Number(sample.last - sample.first);
+  if (delta <= 0) return 0;
+  return delta / 1e18 / seconds;
+}
+
 /** 已确认金额 + 速率 × 已过时间；链上数字变大（新注入）时重新锚定，绝不倒回 */
 function displayPending(card: MyCard, index: number): bigint {
   const reward = rewards.value[index];
@@ -466,7 +408,8 @@ function displayPending(card: MyCard, index: number): bigint {
     anchors.set(key, anchor);
   }
 
-  const rate = ratePerWeight(reward) * card.weight;
+  // 只用实测速率：还没采到时数字就停在链上值，不编造增长
+  const rate = (measuredRatePerWeight(reward) ?? 0) * card.weight;
   // 时钟校正可能让 nowMs 回跳，夹住避免显示倒退
   const elapsed = Math.max(0, at - anchor.at);
   const grown = anchor.base + (rate * elapsed) / 1000;
@@ -556,177 +499,226 @@ async function loadTierArt(card: Address): Promise<void> {
   if (Object.keys(art).length > 0) writeArtCache(card, art);
 }
 
-async function loadRewards(card: Address): Promise<void> {
-  const tokens = (await publicClient.readContract({
-    address: card,
-    abi: cardAbi,
-    functionName: "rewardTokens",
-  })) as Address[];
+/** 名下的卡数量：loadInner 顺手读出来，给 loadMyCards 用（不必再单独问一次） */
+const ownedCount = ref(0n);
 
-  // 每个币的四次读并行发出，不要一个币一个往返
-  rewards.value = await Promise.all(
-    tokens.map(async (token) => {
-      const [symbol, tokenDecimals, totalFunded, pooled] = await Promise.all([
-        publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
-        publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-        publicClient.readContract({ address: card, abi: cardAbi, functionName: "totalFunded", args: [token] }),
-        publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [card] }),
-      ]);
-      return {
-        address: token,
-        symbol: String(symbol),
-        decimals: Number(tokenDecimals),
-        funded: totalFunded,
-        pooled,
-      } satisfies RewardToken;
-    }),
-  );
+/** accPerWeight 采样：用来把「估算速率」换成实测速率，见 measuredRatePerWeight */
+const accSamples = new Map<string, { first: bigint; firstAt: number; last: bigint; lastAt: number }>();
+
+function sampleAcc(token: Address, acc: bigint): void {
+  const key = token.toLowerCase();
+  const atMs = chainNow();
+  const prev = accSamples.get(key);
+  if (!prev) {
+    accSamples.set(key, { first: acc, firstAt: atMs, last: acc, lastAt: atMs });
+    return;
+  }
+  accSamples.set(key, { ...prev, last: acc, lastAt: atMs });
 }
 
+/**
+ * 卡片页的一次性加载：**两次 multicall**。
+ * ① 卡片配置（支付币、档位数、已铸权重、分红币列表）
+ * ② 档位详情 + 每个分红币的累计/池内余额/累计每份分红 + 授权 + 我的余额 + 文案用的费率占比 + 金库规模
+ * 原来这些是二十多个独立 eth_call，排队要等好几个往返。
+ */
 async function loadInner(card: Address): Promise<void> {
-  const [token, length, issuedWeight] = await Promise.all([
-    publicClient.readContract({ address: card, abi: cardAbi, functionName: "paymentToken" }),
-    publicClient.readContract({ address: card, abi: cardAbi, functionName: "tiersLength" }),
-    publicClient.readContract({ address: card, abi: cardAbi, functionName: "totalWeight" }),
+  const owner = account.value;
+
+  const head = await batchRead([
+    { address: card, abi: cardAbi, functionName: "paymentToken" },
+    { address: card, abi: cardAbi, functionName: "tiersLength" },
+    { address: card, abi: cardAbi, functionName: "totalWeight" },
+    { address: card, abi: cardAbi, functionName: "rewardTokens" },
   ]);
-  mintedWeight.value = issuedWeight;
+
+  const token = addrAt(head, 0);
+  if (!token) throw new Error(t("cards.notConfigured"));
+  const length = Number(bigAt(head, 1));
+  const tokens = at<Address[]>(head, 3) ?? [];
+  const payMeta = tokenMeta(token);
+
   paymentToken.value = token;
+  mintedWeight.value = bigAt(head, 2);
+  decimals.value = payMeta?.decimals ?? 18;
 
-  // 支付代币精度和三档信息全部并行拿，不要一个 tier 一个往返
-  const [tokenDecimals, rows] = await Promise.all([
-    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    Promise.all(
-      Array.from({ length: Number(length) }, async (_, i) => {
-        const info = await publicClient.readContract({
-          address: card,
-          abi: cardAbi,
-          functionName: "tierInfo",
-          args: [i],
-        });
-        return {
-          id: i,
-          price: info.price,
-          weight: info.weight,
-          maxSupply: info.maxSupply,
-          minted: info.minted,
-        } satisfies TierRow;
-      }),
-    ),
-  ]);
-  decimals.value = tokenDecimals;
-  tiers.value = rows;
+  const calls: ContractFunctionParameters[] = [];
+  const add = (call: ContractFunctionParameters) => {
+    calls.push(call);
+    return calls.length - 1;
+  };
 
-  // 授权、分红币、卡面互不依赖，并行拉；卡面命中本地缓存时几乎零耗时
-  await Promise.all([loadAllowance(), loadRewards(card), loadTierArt(card)]);
+  const tierIndex = Array.from({ length }, (_, i) =>
+    add({ address: card, abi: cardAbi, functionName: "tierInfo", args: [BigInt(i)] }),
+  );
+
+  const rewardIndex = tokens.map((reward) => ({
+    token: reward,
+    funded: add({ address: card, abi: cardAbi, functionName: "totalFunded", args: [reward] }),
+    pooled: add({ address: reward, abi: erc20Abi, functionName: "balanceOf", args: [card] }),
+    acc: add({ address: card, abi: cardAbi, functionName: "accPerWeight", args: [reward] }),
+  }));
+
+  const who = owner ?? ZERO_ADDRESS;
+  const allowanceIndex = add({ address: token, abi: erc20Abi, functionName: "allowance", args: [who, card] });
+  const payBalanceIndex = add({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [who] });
+  const ownedIndex = add({ address: card, abi: cardAbi, functionName: "balanceOf", args: [who] });
+
+  const wethVault = VAULTS.find((vault) => vault.key === "weth") ?? VAULTS[0];
+  const feeIndex = wethVault
+    ? add({ address: wethVault.address, abi: vaultAbi, functionName: "performanceFeeBps" })
+    : -1;
+  const venueCountIndex = FEE_ROUTER
+    ? add({ address: FEE_ROUTER, abi: feeRouterAbi, functionName: "venueCount" })
+    : -1;
+  const venueIndex = FEE_ROUTER ? add({ address: FEE_ROUTER, abi: feeRouterAbi, functionName: "venueAt", args: [0n] }) : -1;
+
+  // 支付币种不在本地表里时补一个精度读，避免把价格按 18 位解释
+  const payDecimalsIndex = payMeta ? -1 : add({ address: token, abi: erc20Abi, functionName: "decimals" });
+
+  const body = await batchRead(calls);
+
+  if (payDecimalsIndex >= 0) decimals.value = at<number>(body, payDecimalsIndex) ?? 18;
+
+  tiers.value = tierIndex.map((index, i) => {
+    const info = at<{ price: bigint; weight: number; maxSupply: number; minted: number }>(body, index);
+    return {
+      id: i,
+      price: info?.price ?? 0n,
+      weight: Number(info?.weight ?? 0),
+      maxSupply: Number(info?.maxSupply ?? 0),
+      minted: Number(info?.minted ?? 0),
+    } satisfies TierRow;
+  });
+
+  rewards.value = rewardIndex.map((entry) => {
+    const meta = tokenMeta(entry.token);
+    sampleAcc(entry.token, bigAt(body, entry.acc));
+    return {
+      address: entry.token,
+      symbol: meta?.symbol ?? "",
+      decimals: meta?.decimals ?? 18,
+      funded: bigAt(body, entry.funded),
+      pooled: bigAt(body, entry.pooled),
+    } satisfies RewardToken;
+  });
+
+  if (owner) {
+    allowance.value = bigAt(body, allowanceIndex);
+    payBalance.value = bigAt(body, payBalanceIndex);
+  } else {
+    allowance.value = null;
+    payBalance.value = 0n;
+    ethBalance.value = 0n;
+  }
+  balancesReady.value = true;
+  ownedCount.value = owner ? bigAt(body, ownedIndex) : 0n;
+
+  if (feeIndex >= 0) feeBps.value = numAt(body, feeIndex);
+
+  if (venueCountIndex >= 0 && venueIndex >= 0) {
+    const count = numAt(body, venueCountIndex);
+    const venue = at<{ cardShareBps: number }>(body, venueIndex);
+    cardShareBps.value = count > 0 && venue ? Number(venue.cardShareBps) : null;
+  }
 }
 
-/** 只重读待领与累计注入，用于每 2 秒的轻量刷新 */
+/** 只重读待领与累计注入（一次 multicall），每 8 秒校准一次 */
 async function refreshPending(card?: Address): Promise<void> {
   const target = card ?? CARD_ADDRESS;
   const user = account.value;
   if (!target) return;
 
-  mintedWeight.value = await publicClient.readContract({
-    address: target,
-    abi: cardAbi,
-    functionName: "totalWeight",
+  const calls: ContractFunctionParameters[] = [
+    { address: target, abi: cardAbi, functionName: "totalWeight" },
+  ];
+  const add = (call: ContractFunctionParameters) => {
+    calls.push(call);
+    return calls.length - 1;
+  };
+
+  const rewardIndex = rewards.value.map((reward) => ({
+    token: reward.address,
+    funded: add({ address: target, abi: cardAbi, functionName: "totalFunded", args: [reward.address] }),
+    pooled: add({ address: reward.address, abi: erc20Abi, functionName: "balanceOf", args: [target] }),
+    acc: add({ address: target, abi: cardAbi, functionName: "accPerWeight", args: [reward.address] }),
+  }));
+
+  const cardIndex = myCards.value.map((item) => ({
+    pending: rewards.value.map((reward) =>
+      add({ address: target, abi: cardAbi, functionName: "pendingOf", args: [item.tokenId, reward.address] }),
+    ),
+  }));
+
+  const slots = await batchRead(calls);
+  mintedWeight.value = bigAt(slots, 0);
+
+  rewards.value = rewards.value.map((reward, i) => {
+    const entry = rewardIndex[i];
+    if (!entry) return reward;
+    sampleAcc(entry.token, bigAt(slots, entry.acc));
+    return { ...reward, funded: bigAt(slots, entry.funded), pooled: bigAt(slots, entry.pooled) };
   });
 
-  // 两个分红币并行刷，不要一个币一个往返
-  await Promise.all(
-    rewards.value.map(async (reward) => {
-      const [fundedAmount, pooled] = await Promise.all([
-        publicClient.readContract({
-          address: target,
-          abi: cardAbi,
-          functionName: "totalFunded",
-          args: [reward.address],
-        }),
-        publicClient.readContract({
-          address: reward.address,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [target],
-        }),
-      ]);
-      reward.funded = fundedAmount;
-      reward.pooled = pooled;
-    }),
-  );
-
   if (!user || myCards.value.length === 0) return;
-
-  // 卡片 × 分红币的待领全部并行：串行会在多张卡时把耗时成倍放大
-  myCards.value = await Promise.all(
-    myCards.value.map(async (item) => {
-      const pending = await Promise.all(
-        rewards.value.map((reward) =>
-          publicClient.readContract({
-            address: target,
-            abi: cardAbi,
-            functionName: "pendingOf",
-            args: [item.tokenId, reward.address],
-          }),
-        ),
-      );
-      return { ...item, pending };
-    }),
-  );
+  myCards.value = myCards.value.map((item, i) => {
+    const entry = cardIndex[i];
+    if (!entry) return item;
+    return { ...item, pending: entry.pending.map((index) => bigAt(slots, index)) };
+  });
 }
 
-/** 加载我的卡片列表（新铸造/转移后调用） */
+/** 加载我的卡片列表（新铸造/转移后调用）：卡 id 一次，卡详情再一次 */
 async function loadMyCards(card: Address): Promise<void> {
   const owner = account.value;
-  if (!owner) {
+  const count = Number(ownedCount.value);
+  if (!owner || count === 0) {
     myCards.value = [];
     return;
   }
-  const balance = await publicClient.readContract({
-    address: card,
-    abi: cardAbi,
-    functionName: "balanceOf",
-    args: [owner],
-  });
 
-  // 每张卡自己一条链，卡与卡之间并行；同一张卡内的待领/已领也并行
-  myCards.value = await Promise.all(
-    Array.from({ length: Number(balance) }, async (_, i) => {
-      const tokenId = await publicClient.readContract({
-        address: card,
-        abi: cardAbi,
-        functionName: "tokenOfOwnerByIndex",
-        args: [owner, BigInt(i)],
-      });
-      const [tierId, cells] = await Promise.all([
-        publicClient.readContract({ address: card, abi: cardAbi, functionName: "tierOf", args: [tokenId] }),
-        Promise.all(
-          rewards.value.map(async (reward) => {
-            const [amount, claimedSoFar] = await Promise.all([
-              publicClient.readContract({
-                address: card,
-                abi: cardAbi,
-                functionName: "pendingOf",
-                args: [tokenId, reward.address],
-              }),
-              publicClient.readContract({
-                address: card,
-                abi: cardAbi,
-                functionName: "claimedAmount",
-                args: [tokenId, reward.address],
-              }),
-            ]);
-            return { pending: amount, claimed: claimedSoFar };
-          }),
-        ),
-      ]);
-      return {
-        tokenId,
-        weight: tiers.value[tierId]?.weight ?? 0,
-        pending: cells.map((cell) => cell.pending),
-        claimed: cells.map((cell) => cell.claimed),
-      } satisfies MyCard;
-    }),
+  const ids = await batchRead(
+    Array.from({ length: count }, (_, i) => ({
+      address: card,
+      abi: cardAbi,
+      functionName: "tokenOfOwnerByIndex" as const,
+      args: [owner, BigInt(i)] as const,
+    })),
   );
+  const tokenIds: bigint[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const tokenId = at<bigint>(ids, i);
+    if (typeof tokenId === "bigint") tokenIds.push(tokenId);
+  }
+  if (tokenIds.length === 0) {
+    myCards.value = [];
+    return;
+  }
+
+  const calls: ContractFunctionParameters[] = [];
+  const add = (call: ContractFunctionParameters) => {
+    calls.push(call);
+    return calls.length - 1;
+  };
+  const plan = tokenIds.map((tokenId) => ({
+    tokenId,
+    tier: add({ address: card, abi: cardAbi, functionName: "tierOf", args: [tokenId] }),
+    cells: rewards.value.map((reward) => ({
+      pending: add({ address: card, abi: cardAbi, functionName: "pendingOf", args: [tokenId, reward.address] }),
+      claimed: add({ address: card, abi: cardAbi, functionName: "claimedAmount", args: [tokenId, reward.address] }),
+    })),
+  }));
+
+  const slots = await batchRead(calls);
+  myCards.value = plan.map((entry) => {
+    const tierId = numAt(slots, entry.tier);
+    return {
+      tokenId: entry.tokenId,
+      weight: tiers.value[tierId]?.weight ?? 0,
+      pending: entry.cells.map((cell) => bigAt(slots, cell.pending)),
+      claimed: entry.cells.map((cell) => bigAt(slots, cell.claimed)),
+    } satisfies MyCard;
+  });
 }
 
 async function load(): Promise<void> {
@@ -736,15 +728,11 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    // 文案用的费率/路由占比与主数据无关，一起发出去，不占关键路径
-    const side = Promise.all([loadFee(), loadRouter()]);
     // 时钟对齐只影响待领插值的锚点，不必阻塞主数据；两者同时开始
     const clock = withTimeout(syncChainClock(), 5_000).catch(() => undefined);
     await Promise.all([clock, withTimeout(loadInner(card), 8_000)]);
-    // paymentToken 到这个时候才知道，余额读要放在它后面
-    const balances = loadWalletBalances();
-    await loadMyCards(card);
-    await Promise.all([side, balances]);
+    // loadInner 已经拿到「我持有几张卡」，卡详情 / 卡面 / ETH 余额一起发出去
+    await Promise.all([loadMyCards(card), loadTierArt(card), loadEthBalance()]);
   } catch (cause) {
     error.value = errorMessage(cause);
   } finally {
@@ -752,42 +740,17 @@ async function load(): Promise<void> {
   }
 }
 
-/** 读分红路由的卡池占比，只用于文案说明 */
-async function loadRouter(): Promise<void> {
-  if (!FEE_ROUTER) return;
-  try {
-    const count = await publicClient.readContract({
-      address: FEE_ROUTER,
-      abi: feeRouterAbi,
-      functionName: "venueCount",
-    });
-    if (Number(count) > 0) {
-      const venue = await publicClient.readContract({
-        address: FEE_ROUTER,
-        abi: feeRouterAbi,
-        functionName: "venueAt",
-        args: [0n],
-      });
-      cardShareBps.value = Number(venue.cardShareBps);
-    }
-  } catch {
-    cardShareBps.value = null;
+/** ETH 余额只用于「ETH 也能买卡」的提示，和主数据并行读 */
+async function loadEthBalance(): Promise<void> {
+  const owner = account.value;
+  if (!owner) {
+    ethBalance.value = 0n;
+    return;
   }
-}
-
-/** 读 WETH 金库的绩效费，只用于文案说明 */
-async function loadFee(): Promise<void> {
-  const weth = VAULTS.find((vault) => vault.key === "weth") ?? VAULTS[0];
-  if (!weth) return;
   try {
-    const bps = await publicClient.readContract({
-      address: weth.address,
-      abi: vaultAbi,
-      functionName: "performanceFeeBps",
-    });
-    feeBps.value = Number(bps);
+    ethBalance.value = await publicClient.getBalance({ address: owner });
   } catch {
-    feeBps.value = null;
+    // 读不到就沿用上一次的数值
   }
 }
 
@@ -800,20 +763,15 @@ const pollTimer = setInterval(() => {
     await syncChainClock();
     if (!loading.value && CARD_ADDRESS) await refreshPending();
   })();
-}, 30_000);
+}, 8_000);
 
 const clockTimer = setInterval(() => {
   nowMs.value = chainNow();
 }, 250);
 
-const vaultTimer = setInterval(() => {
-  void loadVaultSizes();
-}, 60_000);
-
 onBeforeUnmount(() => {
   clearInterval(pollTimer);
   clearInterval(clockTimer);
-  clearInterval(vaultTimer);
 });
 
 async function mint(tierId: number): Promise<void> {
@@ -879,26 +837,6 @@ async function mint(tierId: number): Promise<void> {
   }
 }
 
-/** 读一次授权额度（给 zap 的），用来决定按钮显示「铸造」还是「授权并铸造」 */
-async function loadAllowance(): Promise<void> {
-  const owner = account.value;
-  const token = paymentToken.value;
-  if (!owner || !token || !CARD_ADDRESS) {
-    allowance.value = null;
-    return;
-  }
-  try {
-    allowance.value = await publicClient.readContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args: [owner, CARD_ADDRESS],
-    });
-  } catch {
-    allowance.value = null;
-  }
-}
-
 /**
  * 一键领取：合约里的 claimAllTokens 一次交易领完名下所有卡。
  * 金额全部由合约算，前端只把卡号打包提交，不做任何预判。
@@ -957,7 +895,6 @@ async function claimAll(tokenId: bigint): Promise<void> {
 
 onMounted(() => {
   void load();
-  void loadVaultSizes();
 });
 watch(() => account.value, load);
 </script>
