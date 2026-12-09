@@ -1,9 +1,10 @@
 import { createPublicClient, http } from "viem";
-import { base } from "viem/chains";
+
+import { CHAIN, CHAIN_RPC_URL } from "../config";
 
 export const publicClient = createPublicClient({
-  chain: base,
-  transport: http(import.meta.env.VITE_BASE_RPC_URL || undefined, {
+  chain: CHAIN,
+  transport: http(CHAIN_RPC_URL || undefined, {
     timeout: 8_000,
     retryCount: 1,
     retryDelay: 300,
@@ -15,9 +16,9 @@ export const publicClient = createPublicClient({
  * publicClient 默认会缓存 4 秒，秒级轮询会拿到同一个块。
  */
 export const clockClient = createPublicClient({
-  chain: base,
+  chain: CHAIN,
   cacheTime: 0,
-  transport: http(import.meta.env.VITE_BASE_RPC_URL || undefined, {
+  transport: http(CHAIN_RPC_URL || undefined, {
     timeout: 8_000,
     retryCount: 1,
     retryDelay: 300,

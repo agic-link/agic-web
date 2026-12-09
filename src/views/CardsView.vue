@@ -203,10 +203,10 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { type Address } from "viem";
-import { base } from "viem/chains";
+
 
 import { cardAbi, erc20Abi, feeRouterAbi, vaultAbi } from "../abi";
-import { CARD_ADDRESS, FEE_ROUTER, VAULTS } from "../config";
+import { CARD_ADDRESS, FEE_ROUTER, VAULTS, CHAIN } from "../config";
 import { useVaultData } from "../composables/useVaultData";
 import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
@@ -699,7 +699,7 @@ async function mint(tierId: number): Promise<void> {
       functionName: "mint",
       args: [tierId],
       account: account.value,
-      chain: base,
+      chain: CHAIN,
     });
     const hash = await walletClient().writeContract(request);
     txHash.value = hash;
@@ -761,7 +761,7 @@ async function ensureAllowance(amount: bigint): Promise<void> {
     functionName: "approve",
     args: [card, amount],
     account: owner,
-    chain: base,
+    chain: CHAIN,
   });
   await publicClient.waitForTransactionReceipt({ hash });
   allowance.value = amount;
@@ -808,7 +808,7 @@ async function claimEverything(): Promise<void> {
       functionName: "claimAllTokens",
       args: [settled],
       account: owner,
-      chain: base,
+      chain: CHAIN,
     });
     const hash = await walletClient().writeContract(request);
     txHash.value = hash;
@@ -854,7 +854,7 @@ async function claimAll(tokenId: bigint): Promise<void> {
       functionName: "claimAll",
       args: [tokenId],
       account: account.value,
-      chain: base,
+      chain: CHAIN,
     });
     const hash = await walletClient().writeContract(request);
     txHash.value = hash;

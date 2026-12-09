@@ -81,7 +81,12 @@ sudo docker exec root_nginx_1 nginx -t && sudo docker exec root_nginx_1 nginx -s
 | `--fork-retry-backoff 3000` | 上游 429/超时时退避重试，而不是直接退出 |
 | `TimeoutStopSec=30` | 停止前有足够时间把内存状态刷盘 |
 | `agic-anvil-health.timer` | 每 2 分钟探活一次，**连续两次**失败才 `systemctl restart`，避免网络抖动导致抖动重启 |
-
+> 2026-12-10：`--fork-block-number` 之外加了 `--chain-id 845300`。
+> **fork 必须用非 8453 的 chainId**，否则钱包分不清「真实 Base」和「本站 fork」，
+> 签名会发到主网、本站永远等不到回执（按钮一直 Processing，实测踩过）。
+> 前端 `.env.production` 里 `VITE_CHAIN_ID=845300` 对应；连钱包时会自动
+> `wallet_addEthereumChain` 把这条链加进钱包（RPC 指向 `https://agic.link/rpc`）。
+> CREATE2 地址与 chainId 无关，所以换 chainId 不需要重新部署合约，`state.json` 也不受影响。
 ## 给测试地址充值
 
 ```bash

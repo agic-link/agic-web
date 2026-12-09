@@ -1,4 +1,5 @@
 import { isAddress, type Address } from "viem";
+import type { Chain } from "viem";
 
 import { shortAddress } from "./lib/format";
 
@@ -58,6 +59,26 @@ export const CHAIN_MODE: ChainMode =
 
 /** 页面上的黄色提示条、页脚网络标签都看这个开关 */
 export const IS_FORK = CHAIN_MODE === "fork";
+
+/**
+ * 链 ID 与链定义。
+ *
+ * fork 演示环境**必须**用非 8453 的 chainId：否则钱包分不清「真实 Base」和「本站 fork」，
+ * 签名会发到主网、交易在本站永远确认不了（表现为按钮一直 Processing）。
+ * 默认 845300，可用 VITE_CHAIN_ID 覆盖；主网模式固定 8453。
+ */
+export const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? (IS_FORK ? 845300 : 8453));
+
+/** 本站读链用的 RPC（浏览器也用它） */
+export const CHAIN_RPC_URL = RPC_URL || "https://mainnet.base.org";
+
+export const CHAIN: Chain = {
+  id: CHAIN_ID,
+  name: IS_FORK ? "AGIC Base Fork" : "Base",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: [CHAIN_RPC_URL] } },
+  blockExplorers: { default: { name: "BaseScan", url: "https://basescan.org" } },
+};
 
 /** 组织地址：页脚 GitHub 入口，换组织改 .env 的 VITE_GITHUB_ORG 即可 */
 export const GITHUB_ORG = (import.meta.env.VITE_GITHUB_ORG || "agic-link").replace(/^@|\/$/g, "");

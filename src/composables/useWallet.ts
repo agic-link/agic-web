@@ -1,7 +1,7 @@
 import { computed, ref } from "vue";
 import { createWalletClient, custom, type Address, type EIP1193Provider } from "viem";
-import { base } from "viem/chains";
 
+import { CHAIN, CHAIN_ID } from "../config";
 import { useI18n } from "../i18n";
 import { publicClient } from "../lib/clients";
 import { errorMessage } from "../lib/errors";
@@ -22,14 +22,14 @@ function injected(): EIP1193Provider | undefined {
   return (globalThis as { ethereum?: EIP1193Provider }).ethereum;
 }
 
-const baseChainIdHex = `0x${base.id.toString(16)}`;
+const chainIdHex = `0x${CHAIN_ID.toString(16)}`;
 
 export function useWallet() {
   const hasWallet = computed(() => Boolean(provider.value));
   const isConnected = computed(() => Boolean(account.value));
-  const isWrongChain = computed(() => isConnected.value && chainId.value !== base.id);
+  const isWrongChain = computed(() => isConnected.value && chainId.value !== CHAIN_ID);
   const chainName = computed(() => {
-    if (chainId.value === base.id) return "Base";
+    if (chainId.value === CHAIN_ID) return CHAIN.name;
     return chainId.value ? `Chain ${chainId.value}` : "—";
   });
   const explorerUrl = computed(() =>
@@ -80,20 +80,21 @@ export function useWallet() {
     try {
       await eth.request({
         method: "wallet_switchEthereumChain",
-        params: [{ chainId: baseChainIdHex }],
+        params: [{ chainId: chainIdHex }],
       });
     } catch (cause) {
       const code = (cause as { code?: number }).code;
       if (code !== 4902) throw cause;
+      // 4902 = 钱包里没这条链（fork 的自定义 chainId 一定走到这里）
       await eth.request({
         method: "wallet_addEthereumChain",
         params: [
           {
-            chainId: baseChainIdHex,
-            chainName: "Base",
-            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-            rpcUrls: ["https://mainnet.base.org"],
-            blockExplorerUrls: ["https://basescan.org"],
+            chainId: chainIdHex,
+            chainName: CHAIN.name,
+            nativeCurrency: CHAIN.nativeCurrency,
+            rpcUrls: [...CHAIN.rpcUrls.default.http],
+            blockExplorerUrls: [CHAIN.blockExplorers?.default.url ?? "https://basescan.org"],
           },
         ],
       });
@@ -113,7 +114,7 @@ export function useWallet() {
       account.value = accounts[0];
       localStorage.removeItem(DISCONNECT_KEY);
       await refresh();
-      if (chainId.value !== base.id) await switchToBase();
+      if (chainId.value !== CHAIN_ID) await switchToBase();
     } catch (cause) {
       error.value = errorMessage(cause);
     } finally {
@@ -162,7 +163,7 @@ export function useWallet() {
   function walletClient() {
     const eth = injected();
     if (!eth) throw new Error("未检测到浏览器钱包");
-    return createWalletClient({ chain: base, transport: custom(eth) });
+    return createWalletClient({ chain: CHAIN, transport: custom(eth) });
   }
 
   return {

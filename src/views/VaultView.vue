@@ -53,7 +53,6 @@
           </div>
         </dl>
         <p v-if="!isConnected" class="hint">{{ t("position.connectHint") }}</p>
-        <p v-else-if="isWeth && assetBalance < amountValue" class="hint">{{ t("position.wrapHint") }}</p>
       </div>
     </div>
 
@@ -144,10 +143,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { isAddress, parseUnits, type Address } from "viem";
-import { base } from "viem/chains";
+
 
 import { erc20Abi, vaultAbi, wethAbi } from "../abi";
-import { vaultLabel, vaultOptions } from "../config";
+import { vaultLabel, vaultOptions, CHAIN } from "../config";
 import { useVaultData } from "../composables/useVaultData";import { useWallet } from "../composables/useWallet";
 import { useI18n } from "../i18n";
 import { publicClient } from "../lib/clients";
@@ -342,7 +341,7 @@ async function deposit(): Promise<void> {
       if (shortfall > spendableEth.value) throw new Error(t("actions.insufficientEth"));
       const wrapHash = await walletClient().writeContract({
         account: user,
-        chain: base,
+        chain: CHAIN,
         address: WETH,
         abi: wethAbi,
         functionName: "deposit",
@@ -361,7 +360,7 @@ async function deposit(): Promise<void> {
     if (allowance < value) {
       const approveHash = await walletClient().writeContract({
         account: user,
-        chain: base,
+        chain: CHAIN,
         address: underlying,
         abi: erc20Abi,
         functionName: "approve",
@@ -372,7 +371,7 @@ async function deposit(): Promise<void> {
 
     const hash = await walletClient().writeContract({
       account: user,
-      chain: base,
+      chain: CHAIN,
       address: vault,
       abi: vaultAbi,
       functionName: "deposit",
@@ -400,7 +399,7 @@ async function withdraw(): Promise<void> {
   try {
     const hash = await walletClient().writeContract({
       account: user,
-      chain: base,
+      chain: CHAIN,
       address: vault,
       abi: vaultAbi,
       functionName: "withdraw",

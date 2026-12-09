@@ -14,6 +14,7 @@ ExecStart=/home/ubuntu/.foundry/bin/anvil \
     --fork-url https://base-rpc.publicnode.com \
     --fork-block-number 68200000 \
     --host 172.17.0.1 --port 8545 \
+    --chain-id 845300 \
     --state /home/ubuntu/agic-web/data/state.json \
     --state-interval 60 \
     --fork-retry-backoff 3000 \
