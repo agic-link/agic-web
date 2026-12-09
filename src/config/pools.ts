@@ -45,3 +45,19 @@ export const POOL_PLAN: Record<string, PoolPlanEntry[]> = {
 export function poolPlan(vaultKey?: string): PoolPlanEntry[] {
   return vaultKey ? (POOL_PLAN[vaultKey] ?? []) : [];
 }
+
+/**
+ * 计划年化（小数，如 0.0364）——按风险权重加权。
+ * 配比=风险归一化后，它等于「全部资金按目标比例铺满」的实际加权年化，
+ * 所以不需要读链上池子表也能拿到这个数（卡页就用它算每秒待领的增速）。
+ */
+export function planApyOf(vaultKey?: string): number {
+  const entries = poolPlan(vaultKey);
+  let weight = 0;
+  let sum = 0;
+  for (const entry of entries) {
+    weight += entry.riskBps;
+    sum += (entry.apyBps / 10_000) * entry.riskBps;
+  }
+  return weight === 0 ? 0 : sum / weight;
+}
